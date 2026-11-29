@@ -32,7 +32,16 @@ recall/
 │       ├── analysis/        # Concept extraction, knowledge graph, question generation
 │       └── agent/           # LangGraph-based proactive & conversational study agent
 ├── libs/
-│   └── recall_core/         # Core shared library: events, outbox, streams, retries, breakers, gateway
+│   └── recall_core/         # Core shared library
+│       ├── events/          # Event schemas, correlation IDs & versioning
+│       ├── outbox/          # Transactional outbox pattern implementation
+│       ├── streams/         # Redis Streams consumer groups & ack handling
+│       ├── retry/           # Exponential backoff with jitter & DLQ routing
+│       ├── breaker/         # Circuit breaker state management
+│       ├── ratelimit/       # Token bucket rate limiting (Redis-backed)
+│       ├── llm/             # Provider-agnostic gateway (Groq, Gemini fallback)
+│       ├── logging/         # Structured JSON logging (structlog)
+│       └── tracing/         # OpenTelemetry trace correlation & propagation
 ├── db/
 │   └── migrations/          # Alembic database migrations (PostgreSQL + pgvector)
 ├── n8n/
@@ -42,7 +51,13 @@ recall/
 │   ├── traefik/             # Reverse proxy and gateway
 │   ├── prometheus/          # Metrics collection
 │   ├── grafana/             # Dashboards and visualization
+│   ├── jaeger/              # Distributed tracing backend
 │   └── toxiproxy/           # Fault injection and chaos testing
+├── tests/
+│   ├── unit/                # Unit tests: chunking, scoring, SM-2, candidate rules
+│   ├── integration/         # Integration tests: compose pipeline on fixture PDFs
+│   ├── invariants/          # Invariant checks: state transitions, idempotency, deduplication
+│   └── fixtures/            # Test PDFs and sample study materials
 ├── evals/
 │   ├── golden_set/          # Labelled question benchmarks, retrieval & grounding tests
 │   └── agent_scenarios/     # Agent reliability, action selection, and policy evaluations
