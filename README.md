@@ -48,6 +48,8 @@ recall/
 │   └── workflows/           # Orchestration workflows (ticks, digests, Telegram bot alerts/approvals)
 ├── infra/
 │   ├── compose/             # Docker Compose configurations (core, obs, chaos profiles)
+│   ├── docker/              # Shared service Dockerfile
+│   ├── postgres/            # Postgres initialization SQL (creates n8n database)
 │   ├── traefik/             # Reverse proxy and gateway
 │   ├── prometheus/          # Metrics collection
 │   ├── grafana/             # Dashboards and visualization
@@ -67,6 +69,7 @@ recall/
 │   └── load/                # Locust load testing suite
 ├── docs/
 │   ├── adr/                 # Architectural Decision Records
+│   ├── drills/              # Recorded drill observations and explanations
 │   ├── runbook/             # Incident runbooks and maintenance guides
 │   └── architecture/        # In-depth architectural designs and build plans
 └── .github/
@@ -103,6 +106,42 @@ recall/
 - **Phase 6: Agent** – Scoped candidate generation, LangGraph execution loop, policy tiers (human-in-the-loop approvals)
 - **Phase 7: Edge Orchestration** – Daily study digests, Telegram bot integration, capture feeds
 - **Phase 8: Hardening** – Observability dashboards, Toxiproxy drills, connection pooling, Locust benchmarks
+
+---
+
+## Quickstart (Phase 0 & Phase 1)
+
+### 1. Local Development & Quality Checks
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements-dev.txt
+python scripts/make_fixtures.py
+ruff check .
+ruff format --check .
+mypy
+pytest tests/unit
+```
+
+### 2. Full Stack with Docker Compose
+
+```bash
+cp .env.example .env
+# Core stack (Postgres + pgvector, Redis, MinIO, Migrate, API, Relay, Worker-Ingest, n8n, Traefik)
+docker compose --env-file .env -f infra/compose/docker-compose.yml up -d --build --wait
+
+# Optional: include Prometheus, Grafana, and Jaeger tracing
+OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 \
+  docker compose --env-file .env -f infra/compose/docker-compose.yml --profile obs up -d --build --wait
+
+# Run end-to-end smoke checks against Traefik gateway
+python scripts/smoke.py
+```
+
+- **Minimal UI / Gateway**: `http://localhost:8080/`
+- **OpenAPI Docs**: `http://localhost:8080/docs`
+- **n8n Workflows**: `http://localhost:5678` (see [n8n/README.md](n8n/README.md) for W1 setup)
+- **Grafana / Prometheus / Jaeger (`obs` profile)**: `http://localhost:3000`, `http://localhost:9090`, `http://localhost:16686`
 
 ---
 

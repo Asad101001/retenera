@@ -1,0 +1,218 @@
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import redis as redis_lib
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, text
+
+from recall_api.main import create_app
+from recall_core.blobstore import FilesystemBlobStore
+from recall_core.config import Settings
+from recall_core.streams import StreamConsumer
+from recall_ingest.handler import IngestHandler
+from recall_relay.relay import Relay
+
+
+@pytest.fixture
+def client(
+    clean: None,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    blobstore: FilesystemBlobStore,
+) -> Iterator[TestClient]:
+    app = create_app(
+        engine=engine,
+        redis_client=redis_client,
+        blobstore=blobstore,
+        settings=Settings(max_upload_bytes=200_000),
+    )
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def relay(engine: Engine, redis_client: "redis_lib.Redis[str]") -> Relay:
+    return Relay(engine, redis_client)
+
+
+@pytest.fixture
+def worker(
+    engine: Engine, redis_client: "redis_lib.Redis[str]", blobstore: FilesystemBlobStore
+) -> StreamConsumer:
+    handler = IngestHandler(blobstore)
+    consumer = StreamConsumer(
+        redis_client=redis_client,
+        engine=engine,
+        stream="events.document",
+        group="ingest",
+        consumer="test-worker",
+        handlers={"document.uploaded": handler.on_document_uploaded},
+        claim_idle_ms=0,
+    )
+    consumer.ensure_group()
+    return consumer
+
+
+def _upload(client: TestClient, data: bytes, name: str = "lecture.pdf") -> Any:
+    return client.post("/documents", files={"file": (name, data, "application/pdf")})
+
+
+def _scalar(engine: Engine, sql: str) -> Any:
+    with engine.connect() as conn:
+        return conn.execute(text(sql)).scalar()
+
+
+def test_upload_is_extracted_end_to_end(
+    client: TestClient,
+    relay: Relay,
+    worker: StreamConsumer,
+    engine: Engine,
+    blobstore: FilesystemBlobStore,
+    lecture_pdf: bytes,
+) -> None:
+    response = _upload(client, lecture_pdf)
+    assert response.status_code == 202
+    doc_id = response.json()["id"]
+    assert client.get(f"/documents/{doc_id}").json()["status"] == "UPLOADED"
+
+    assert relay.publish_batch() == 1
+    assert worker.run_once(block=False) == 1
+
+    body = client.get(f"/documents/{doc_id}").json()
+    assert body["status"] == "EXTRACTED"
+    assert body["page_count"] == 3
+    assert blobstore.exists(f"text/{doc_id}.txt")
+    assert "transactional outbox" in blobstore.get(f"text/{doc_id}.txt").decode()
+    outbox_sql = "select count(*) from outbox where event_type = 'document.extracted'"
+    assert _scalar(engine, outbox_sql) == 1
+    assert worker.pending_count() == 0
+
+    docs = client.get("/documents").json()
+    assert len(docs) == 1
+    assert docs[0]["id"] == doc_id
+
+
+def test_duplicate_upload_returns_same_document_and_one_event(
+    client: TestClient, engine: Engine, lecture_pdf: bytes
+) -> None:
+    first = _upload(client, lecture_pdf)
+    second = _upload(client, lecture_pdf, name="renamed.pdf")
+    assert first.status_code == 202
+    assert second.status_code == 200
+    assert second.json()["duplicate"] is True
+    assert first.json()["id"] == second.json()["id"]
+    assert _scalar(engine, "select count(*) from documents") == 1
+    assert _scalar(engine, "select count(*) from outbox") == 1
+
+
+def test_redelivered_event_has_no_second_effect(
+    client: TestClient,
+    relay: Relay,
+    worker: StreamConsumer,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    lecture_pdf: bytes,
+) -> None:
+    _upload(client, lecture_pdf)
+    relay.publish_batch()
+    raw = redis_client.xrange("events.document")[0][1]["event"]
+    worker.run_once(block=False)
+    redis_client.xadd("events.document", {"event": raw})
+    assert worker.run_once(block=False) == 1
+    outbox_sql = "select count(*) from outbox where event_type = 'document.extracted'"
+    assert _scalar(engine, outbox_sql) == 1
+    assert _scalar(engine, "select count(*) from processed_events") == 1
+    assert worker.pending_count() == 0
+
+
+def test_crash_before_ack_is_recovered_by_reclaim(
+    client: TestClient,
+    relay: Relay,
+    worker: StreamConsumer,
+    engine: Engine,
+    blobstore: FilesystemBlobStore,
+    lecture_pdf: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    doc_id = _upload(client, lecture_pdf).json()["id"]
+    relay.publish_batch()
+
+    real_get = blobstore.get
+    calls = {"n": 0}
+
+    def flaky_get(key: str) -> bytes:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ConnectionError("blob store unreachable")
+        return real_get(key)
+
+    monkeypatch.setattr(blobstore, "get", flaky_get)
+
+    worker.run_once(block=False)
+    assert client.get(f"/documents/{doc_id}").json()["status"] == "UPLOADED"
+    assert worker.pending_count() == 1
+    assert _scalar(engine, "select count(*) from processed_events") == 0
+
+    worker.run_once(block=False)
+    assert client.get(f"/documents/{doc_id}").json()["status"] == "EXTRACTED"
+    assert worker.pending_count() == 0
+    outbox_sql = "select count(*) from outbox where event_type = 'document.extracted'"
+    assert _scalar(engine, outbox_sql) == 1
+
+
+def test_unreadable_document_fails_permanently_and_is_acked(
+    client: TestClient,
+    relay: Relay,
+    worker: StreamConsumer,
+    engine: Engine,
+    no_text_pdf: bytes,
+) -> None:
+    doc_id = _upload(client, no_text_pdf, name="scan.pdf").json()["id"]
+    relay.publish_batch()
+    worker.run_once(block=False)
+    body = client.get(f"/documents/{doc_id}").json()
+    assert body["status"] == "FAILED"
+    assert "no extractable text" in body["error"]
+    assert worker.pending_count() == 0
+    assert _scalar(engine, "select count(*) from outbox where event_type = 'document.failed'") == 1
+
+
+def test_non_pdf_and_oversize_uploads_are_rejected(client: TestClient) -> None:
+    assert _upload(client, b"hello world").status_code == 415
+    assert _upload(client, b"%PDF-" + b"0" * 300_000).status_code == 413
+
+
+def test_unknown_document_is_404(client: TestClient) -> None:
+    assert client.get("/documents/11111111-1111-1111-1111-111111111111").status_code == 404
+
+
+def test_health_ready_and_minimal_ui(client: TestClient) -> None:
+    assert client.get("/health").json() == {"status": "ok"}
+    ready = client.get("/ready")
+    assert ready.status_code == 200
+    assert ready.json() == {"postgres": "ok", "redis": "ok"}
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "Recall" in home.text
+    partial = client.get("/ui/documents")
+    assert partial.status_code == 200
+    assert "No documents uploaded yet." in partial.text
+
+
+def test_correlation_id_flows_from_request_into_event(
+    client: TestClient, engine: Engine, lecture_pdf: bytes
+) -> None:
+    response = client.post(
+        "/documents",
+        files={"file": ("l.pdf", lecture_pdf, "application/pdf")},
+        headers={"x-correlation-id": "trace-me-123"},
+    )
+    assert response.headers["x-correlation-id"] == "trace-me-123"
+    sql = "select payload->>'correlation_id' from outbox limit 1"
+    assert _scalar(engine, sql) == "trace-me-123"
+
+
+def test_text_blob_directory_is_isolated(blobstore: FilesystemBlobStore, tmp_path: Path) -> None:
+    assert str(blobstore.root).startswith(str(tmp_path))

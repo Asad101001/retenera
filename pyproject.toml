@@ -1,0 +1,34 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["db/migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["recall_core", "recall_api", "recall_relay", "recall_ingest"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "libs/recall_core:services/api:services/relay:services/workers/ingest"
+packages = ["recall_core", "recall_api", "recall_relay", "recall_ingest"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["pymupdf.*", "minio.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["recall_ingest.extract"]
+disallow_untyped_calls = false
+disable_error_code = ["attr-defined"]
+
+[[tool.mypy.overrides]]
+module = ["recall_core.streams"]
+disallow_untyped_calls = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

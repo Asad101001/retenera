@@ -1,0 +1,42 @@
+name: Integration (Compose)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Prepare environment
+        run: cp .env.example .env
+
+      - name: Start Compose core stack
+        run: docker compose --env-file .env -f infra/compose/docker-compose.yml up -d --build --wait
+
+      - name: Run smoke suite against Traefik gateway
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python httpx==0.29.0
+          BASE_URL=http://localhost:8080 .venv/bin/python scripts/smoke.py
+
+      - name: Verify metrics endpoints
+        run: |
+          curl -sfL http://localhost:8080/metrics | grep -q recall_http_request_seconds
+
+      - name: Dump logs on failure
+        if: failure()
+        run: docker compose --env-file .env -f infra/compose/docker-compose.yml logs --tail=200
+
+      - name: Teardown stack
+        if: always()
+        run: docker compose --env-file .env -f infra/compose/docker-compose.yml down -v

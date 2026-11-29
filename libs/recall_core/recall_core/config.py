@@ -1,0 +1,44 @@
+from functools import lru_cache
+from uuid import UUID
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
+
+    service_name: str = "recall"
+    log_level: str = "INFO"
+    database_url: str = "postgresql+psycopg://recall:recall@localhost:5432/recall"
+    redis_url: str = "redis://localhost:6379/0"
+    blob_backend: str = "minio"
+    blob_fs_root: str = "./data/blobs"
+    minio_endpoint: str = "localhost:9000"
+    minio_access_key: str = "recall"
+    minio_secret_key: str = "recall-secret"
+    minio_bucket: str = "recall"
+    minio_secure: bool = False
+    default_user_id: UUID = UUID("00000000-0000-0000-0000-000000000001")
+    max_upload_bytes: int = 50 * 1024 * 1024
+    claim_idle_ms: int = 30000
+    consumer_block_ms: int = 1000
+    consumer_batch: int = 10
+    relay_batch: int = 100
+    relay_poll_seconds: float = 0.5
+    metrics_port: int = 9100
+    ingest_artificial_delay_seconds: float = 0.0
+    otel_endpoint: str | None = Field(default=None, validation_alias="OTEL_EXPORTER_OTLP_ENDPOINT")
+    n8n_doc_ready_webhook_url: str | None = None
+    n8n_hmac_secret: str = ""
+    n8n_webhook_timeout_seconds: float = 5.0
+
+    @field_validator("otel_endpoint", "n8n_doc_ready_webhook_url")
+    @classmethod
+    def blank_to_none(cls, value: str | None) -> str | None:
+        return value or None
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

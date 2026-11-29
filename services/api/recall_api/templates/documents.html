@@ -1,0 +1,28 @@
+<table>
+  <thead>
+    <tr>
+      <th>Filename</th>
+      <th>Status</th>
+      <th>Pages</th>
+      <th>Chars</th>
+      <th>Error</th>
+      <th>ID</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for doc in documents %}
+    <tr>
+      <td>{{ doc.filename }}</td>
+      <td><code>{{ doc.status }}</code></td>
+      <td>{{ doc.page_count if doc.page_count is not none else "-" }}</td>
+      <td>{{ doc.char_count if doc.char_count is not none else "-" }}</td>
+      <td>{{ doc.error or "-" }}</td>
+      <td><code>{{ doc.id }}</code></td>
+    </tr>
+    {% else %}
+    <tr>
+      <td colspan="6">No documents uploaded yet.</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>

@@ -1,0 +1,12 @@
+-e libs/recall_core
+-e services/api
+-e services/relay
+-e services/workers/ingest
+alembic==1.20.1
+httpx==0.29.0
+pytest==9.2.0
+ruff==0.17.6
+mypy==2.4.1
+types-redis==4.6.0.20241004
+pre-commit==4.7.0
+pip-audit==2.10.1

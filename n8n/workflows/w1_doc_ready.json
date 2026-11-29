@@ -1,0 +1,81 @@
+{
+  "name": "W1 Doc Ready",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "doc-ready",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "webhook-doc-ready",
+      "name": "Webhook Doc Ready",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst body = item.json.body || item.json;\nconst secret = $env.N8N_HMAC_SECRET || '';\n\nif (secret) {\n  const ts = headers['x-recall-timestamp'] || '';\n  const sig = (headers['x-recall-signature'] || '').replace(/^sha256=/, '');\n  const raw = typeof item.binary?.data === 'string' ? item.binary.data : JSON.stringify(body);\n  const expected = crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');\n  if (!sig || !ts || expected.length !== sig.length || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig))) {\n    throw new Error('Invalid HMAC signature');\n  }\n}\n\nconst payload = body.payload || {};\nconst text = `Recall: document ${payload.document_id || 'unknown'} extracted (${payload.page_count || 0} pages, ${payload.char_count || 0} chars).`;\nreturn [{ json: { text, document_id: payload.document_id, correlation_id: body.correlation_id || '' } }];"
+      },
+      "id": "verify-and-format",
+      "name": "Verify HMAC & Format",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "id": "telegram-notify",
+      "name": "Send Telegram Message",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [740, 300],
+      "credentials": {
+        "telegramApi": {
+          "id": "recall-telegram-bot",
+          "name": "Recall Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Doc Ready": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC & Format",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC & Format": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "recall-phase-1"
+    }
+  ]
+}
