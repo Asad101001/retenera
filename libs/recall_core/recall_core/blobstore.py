@@ -1,9 +1,11 @@
 import io
+import time
 from pathlib import Path
 from typing import Protocol
 
 from minio import Minio
 from minio.error import S3Error
+from urllib3.exceptions import HTTPError as Urllib3HTTPError
 
 from recall_core.config import Settings
 
@@ -53,13 +55,22 @@ class MinioBlobStore:
         self.bucket = bucket
 
     def ensure(self) -> None:
-        if self.client.bucket_exists(self.bucket):
-            return
-        try:
-            self.client.make_bucket(self.bucket)
-        except S3Error as exc:
-            if exc.code not in {"BucketAlreadyOwnedByYou", "BucketAlreadyExists"}:
-                raise
+        deadline = time.monotonic() + 15.0
+        while True:
+            try:
+                if self.client.bucket_exists(self.bucket):
+                    return
+                try:
+                    self.client.make_bucket(self.bucket)
+                    return
+                except S3Error as exc:
+                    if exc.code in {"BucketAlreadyOwnedByYou", "BucketAlreadyExists"}:
+                        return
+                    raise
+            except (Urllib3HTTPError, OSError):
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.5)
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
         self.client.put_object(

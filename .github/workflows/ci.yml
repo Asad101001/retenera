@@ -18,7 +18,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          uv venv .venv
+          uv venv --clear .venv
           uv pip install --python .venv/bin/python -r requirements-dev.txt
 
       - name: Lint and format check
@@ -68,7 +68,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          uv venv .venv
+          uv venv --clear .venv
           uv pip install --python .venv/bin/python -r requirements-dev.txt
 
       - name: Run integration and invariant tests

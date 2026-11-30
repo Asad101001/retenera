@@ -25,7 +25,7 @@ jobs:
 
       - name: Run smoke suite against Traefik gateway
         run: |
-          uv venv .venv
+          uv venv --clear .venv
           uv pip install --python .venv/bin/python httpx==0.29.0
           BASE_URL=http://localhost:8080 .venv/bin/python scripts/smoke.py
 

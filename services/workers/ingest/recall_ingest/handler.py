@@ -72,9 +72,7 @@ class IngestHandler:
                 ),
             )
 
-    def _fail(
-        self, conn: Connection, event: Event, payload: DocumentUploaded, error: str
-    ) -> None:
+    def _fail(self, conn: Connection, event: Event, payload: DocumentUploaded, error: str) -> None:
         updated = conn.execute(
             text(
                 "update documents set status = 'FAILED', error = :error, "

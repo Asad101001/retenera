@@ -18,6 +18,6 @@ jobs:
 
       - name: Run pip-audit
         run: |
-          uv venv .venv
+          uv venv --clear .venv
           uv pip install --python .venv/bin/python -r requirements-dev.txt
           .venv/bin/pip-audit --local --skip-editable
