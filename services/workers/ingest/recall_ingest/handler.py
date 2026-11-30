@@ -1,28 +1,55 @@
-import time
+"""Ingest event handler: UPLOADED -> EXTRACTED -> CHUNKED -> EMBEDDED."""
 
+from __future__ import annotations
+
+import time
+from typing import cast
+from uuid import UUID
+
+import httpx
+from redis import Redis
 from sqlalchemy import Connection, text
 
 from recall_core.blobstore import BlobStore
+from recall_core.dlq import send_to_dlq
 from recall_core.events import (
+    DocumentChunked,
+    DocumentEmbedded,
     DocumentExtracted,
     DocumentFailed,
     DocumentUploaded,
     Event,
     make_event,
+    stream_for,
 )
 from recall_core.logging import get_logger
 from recall_core.outbox import enqueue
+from recall_core.retry import RetryExhausted, retry_with_backoff
+from recall_ingest.chunking import chunk_pages
 from recall_ingest.extract import ExtractionError, extract_pdf
 
 log = get_logger("recall.ingest")
 
+_ML_MAX_ATTEMPTS = 5
+_ML_BASE_DELAY = 2.0
+_ML_MAX_DELAY = 30.0
+
 
 class IngestHandler:
-    def __init__(self, blobstore: BlobStore, artificial_delay_seconds: float = 0.0) -> None:
+    def __init__(
+        self,
+        blobstore: BlobStore,
+        ml_base_url: str = "http://localhost:8001",
+        artificial_delay_seconds: float = 0.0,
+        redis: Redis[str] | None = None,
+    ) -> None:
         self.blobstore = blobstore
+        self.ml_base_url = ml_base_url.rstrip("/")
         self.artificial_delay_seconds = artificial_delay_seconds
+        self._redis = redis
 
     def on_document_uploaded(self, conn: Connection, event: Event) -> None:
+        """Extract raw text from the uploaded PDF."""
         payload = DocumentUploaded.model_validate(event.payload)
         row = conn.execute(
             text("select status, object_key from documents where id = :id"),
@@ -40,7 +67,7 @@ class IngestHandler:
         try:
             pages = extract_pdf(data)
         except ExtractionError as exc:
-            self._fail(conn, event, payload, str(exc))
+            self._fail(conn, event, payload.document_id, str(exc), stage="extract")
             return
         text_key = f"text/{payload.document_id}.txt"
         body = "\f".join(pages)
@@ -72,21 +99,160 @@ class IngestHandler:
                 ),
             )
 
-    def _fail(self, conn: Connection, event: Event, payload: DocumentUploaded, error: str) -> None:
+    def on_document_extracted(self, conn: Connection, event: Event) -> None:
+        """Chunk the extracted text and trigger embedding."""
+        payload = DocumentExtracted.model_validate(event.payload)
+        row = conn.execute(
+            text("select status, text_key from documents where id = :id"),
+            {"id": payload.document_id},
+        ).one_or_none()
+        if row is None:
+            log.warning("document_missing", document_id=str(payload.document_id))
+            return
+        if row.status != "EXTRACTED":
+            log.info("document_skip_chunk", status=row.status, document_id=str(payload.document_id))
+            return
+        raw = self.blobstore.get(row.text_key).decode("utf-8")
+        pages = raw.split("\f")
+        chunks = chunk_pages(pages)
+        if not chunks:
+            self._fail(conn, event, payload.document_id, "no chunks produced", stage="chunk")
+            return
+
+        for chunk in chunks:
+            conn.execute(
+                text(
+                    "insert into chunks (document_id, seq, page_num, char_start, char_end, text) "
+                    "values (:doc_id, :seq, :page_num, :char_start, :char_end, :text) "
+                    "on conflict (document_id, seq) do nothing"
+                ),
+                {
+                    "doc_id": payload.document_id,
+                    "seq": chunk.seq,
+                    "page_num": chunk.page_num,
+                    "char_start": chunk.char_start,
+                    "char_end": chunk.char_end,
+                    "text": chunk.text,
+                },
+            )
+
         updated = conn.execute(
             text(
-                "update documents set status = 'FAILED', error = :error, "
-                "attempts = attempts + 1, updated_at = now() "
-                "where id = :id and status = 'UPLOADED'"
+                "update documents set status = 'CHUNKED', updated_at = now() "
+                "where id = :id and status = 'EXTRACTED'"
             ),
-            {"error": error, "id": payload.document_id},
+            {"id": payload.document_id},
         ).rowcount
         if updated:
             enqueue(
                 conn,
                 make_event(
-                    DocumentFailed(document_id=payload.document_id, stage="extract", error=error),
+                    DocumentChunked(
+                        document_id=payload.document_id,
+                        chunk_count=len(chunks),
+                        text_key=payload.text_key,
+                    ),
                     user_id=event.user_id,
                 ),
             )
-        log.warning("document_failed", document_id=str(payload.document_id), error=error)
+
+    def on_document_chunked(self, conn: Connection, event: Event) -> None:
+        """Call ML service to embed chunks and store vectors."""
+        payload = DocumentChunked.model_validate(event.payload)
+        rows = conn.execute(
+            text("select id, seq, text from chunks where document_id = :doc_id order by seq"),
+            {"doc_id": payload.document_id},
+        ).fetchall()
+        if not rows:
+            log.warning("no_chunks_for_embedding", document_id=str(payload.document_id))
+            return
+
+        texts = [r.text for r in rows]
+        try:
+            embeddings = retry_with_backoff(
+                self._call_embed,
+                texts,
+                max_attempts=_ML_MAX_ATTEMPTS,
+                base_delay=_ML_BASE_DELAY,
+                max_delay=_ML_MAX_DELAY,
+                retryable=(httpx.HTTPError, OSError, RuntimeError),
+            )
+        except RetryExhausted as exc:
+            self._route_to_dlq(event, str(exc), _ML_MAX_ATTEMPTS)
+            return
+
+        for row, vec in zip(rows, embeddings, strict=True):
+            conn.execute(
+                text("update chunks set embedding = :vec::vector where id = :id"),
+                {"vec": self._pg_vector(vec), "id": row.id},
+            )
+
+        updated = conn.execute(
+            text(
+                "update documents set status = 'EMBEDDED', updated_at = now() "
+                "where id = :id and status = 'CHUNKED'"
+            ),
+            {"id": payload.document_id},
+        ).rowcount
+        if updated:
+            enqueue(
+                conn,
+                make_event(
+                    DocumentEmbedded(
+                        document_id=payload.document_id,
+                        chunk_count=len(rows),
+                    ),
+                    user_id=event.user_id,
+                ),
+            )
+
+    def _call_embed(self, texts: list[str]) -> list[list[float]]:
+        """POST /embed to ML service, returning embeddings list."""
+        with httpx.Client(base_url=self.ml_base_url, timeout=60.0) as client:
+            resp = client.post("/embed", json={"texts": texts})
+            resp.raise_for_status()
+            data = resp.json()
+            return cast(list[list[float]], data["embeddings"])
+
+    @staticmethod
+    def _pg_vector(vec: list[float]) -> str:
+        """Convert a float list to Postgres vector literal string."""
+        return "[" + ",".join(f"{v:.8f}" for v in vec) + "]"
+
+    def _fail(
+        self,
+        conn: Connection,
+        event: Event,
+        document_id: UUID,
+        error: str,
+        stage: str,
+    ) -> None:
+        updated = conn.execute(
+            text(
+                "update documents set status = 'FAILED', error = :error, "
+                "attempts = attempts + 1, updated_at = now() "
+                "where id = :id and status not in ('EMBEDDED', 'FAILED')"
+            ),
+            {"error": error, "id": document_id},
+        ).rowcount
+        if updated:
+            enqueue(
+                conn,
+                make_event(
+                    DocumentFailed(document_id=document_id, stage=stage, error=error),
+                    user_id=event.user_id,
+                ),
+            )
+        log.warning("document_failed", document_id=str(document_id), stage=stage, error=error)
+
+    def _route_to_dlq(self, event: Event, error: str, attempts: int) -> None:
+        if self._redis is None:
+            log.error("dlq_unavailable_no_redis", error=error[:200])
+            return
+        stream = stream_for(event.type)
+        msg = {
+            "id": str(event.id),
+            "type": event.type,
+            "payload": event.model_dump_json(),
+        }
+        send_to_dlq(self._redis, stream, msg, error=error, attempts=attempts)

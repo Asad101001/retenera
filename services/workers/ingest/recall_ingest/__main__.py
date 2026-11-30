@@ -20,31 +20,40 @@ def main() -> None:
     configure_logging("recall-ingest", cfg.log_level)
     setup_tracing("recall-ingest", cfg.otel_endpoint)
     start_metrics_server(cfg.metrics_port)
+    redis_client = make_redis(cfg.redis_url)
     blobstore = make_blobstore(cfg)
     blobstore.ensure()
-    handler = IngestHandler(blobstore, cfg.ingest_artificial_delay_seconds)
+    ml_base_url = getattr(cfg, "ml_base_url", "http://ml:8001")
+    handler = IngestHandler(
+        blobstore=blobstore,
+        ml_base_url=ml_base_url,
+        artificial_delay_seconds=cfg.ingest_artificial_delay_seconds,
+        redis=redis_client,
+    )
 
     post_hooks: dict[str, PostHook] = {}
-    if cfg.n8n_doc_ready_webhook_url:
-        webhook_url = cfg.n8n_doc_ready_webhook_url
+    n8n_url = getattr(cfg, "n8n_doc_ready_webhook_url", None)
+    if n8n_url:
+        webhook_url = n8n_url
+        hmac_secret = getattr(cfg, "n8n_hmac_secret", "")
+        timeout = getattr(cfg, "n8n_webhook_timeout_seconds", 5.0)
 
         def notify_n8n(event: Event) -> None:
-            send_signed_webhook(
-                webhook_url,
-                cfg.n8n_hmac_secret,
-                event,
-                timeout=cfg.n8n_webhook_timeout_seconds,
-            )
+            send_signed_webhook(webhook_url, hmac_secret, event, timeout=timeout)
 
-        post_hooks["document.extracted"] = notify_n8n
+        post_hooks["document.embedded"] = notify_n8n
 
     consumer = StreamConsumer(
-        redis_client=make_redis(cfg.redis_url),
+        redis_client=redis_client,
         engine=make_engine(cfg.database_url),
         stream="events.document",
         group="ingest",
         consumer=f"ingest-{platform.node() or 'host'}-{os.getpid()}",
-        handlers={"document.uploaded": handler.on_document_uploaded},
+        handlers={
+            "document.uploaded": handler.on_document_uploaded,
+            "document.extracted": handler.on_document_extracted,
+            "document.chunked": handler.on_document_chunked,
+        },
         post_hooks=post_hooks,
         claim_idle_ms=cfg.claim_idle_ms,
         block_ms=cfg.consumer_block_ms,

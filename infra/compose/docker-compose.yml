@@ -19,6 +19,7 @@ x-app-env: &app-env
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
   N8N_DOC_READY_WEBHOOK_URL: ${N8N_DOC_READY_WEBHOOK_URL:-}
   N8N_HMAC_SECRET: ${N8N_HMAC_SECRET:-}
+  ML_BASE_URL: http://ml:8001
 
 services:
   postgres:
@@ -121,11 +122,34 @@ services:
         condition: service_healthy
       minio:
         condition: service_started
+      ml:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9100/metrics', timeout=3)"]
       interval: 5s
       timeout: 4s
       retries: 20
+
+  ml:
+    build:
+      context: ../..
+      dockerfile: infra/docker/ml.Dockerfile
+    image: recall-ml:dev
+    restart: unless-stopped
+    environment:
+      MODEL_CACHE_DIR: /models_cache
+      EMBED_MODEL: ${EMBED_MODEL:-BAAI/bge-small-en-v1.5}
+      RERANK_MODEL: ${RERANK_MODEL:-cross-encoder/ms-marco-MiniLM-L-6-v2}
+      NLI_MODEL: ${NLI_MODEL:-cross-encoder/nli-MiniLM2-L6-H768}
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - models_cache:/models_cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8001/health', timeout=5)"]
+      interval: 10s
+      timeout: 8s
+      retries: 30
 
   n8n:
     image: n8nio/n8n:2.49.7
@@ -216,3 +240,4 @@ volumes:
   minio_data:
   n8n_data:
   grafana_data:
+  models_cache:

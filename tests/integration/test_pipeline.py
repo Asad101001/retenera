@@ -216,3 +216,56 @@ def test_correlation_id_flows_from_request_into_event(
 
 def test_text_blob_directory_is_isolated(blobstore: FilesystemBlobStore, tmp_path: Path) -> None:
     assert str(blobstore.root).startswith(str(tmp_path))
+
+
+def test_full_phase2_pipeline_uploaded_to_embedded(
+    client: TestClient,
+    relay: Relay,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    blobstore: FilesystemBlobStore,
+    lecture_pdf: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    handler = IngestHandler(blobstore, redis=redis_client)
+    monkeypatch.setattr(
+        handler,
+        "_call_embed",
+        lambda texts: [[0.01 * (i + 1)] * 384 for i in range(len(texts))],
+    )
+    consumer = StreamConsumer(
+        redis_client=redis_client,
+        engine=engine,
+        stream="events.document",
+        group="ingest-p2",
+        consumer="test-worker-p2",
+        handlers={
+            "document.uploaded": handler.on_document_uploaded,
+            "document.extracted": handler.on_document_extracted,
+            "document.chunked": handler.on_document_chunked,
+        },
+        claim_idle_ms=0,
+    )
+    consumer.ensure_group()
+
+    doc_id = _upload(client, lecture_pdf).json()["id"]
+
+    # Step 1: UPLOADED -> EXTRACTED
+    assert relay.publish_batch() == 1
+    assert consumer.run_once(block=False) == 1
+    assert client.get(f"/documents/{doc_id}").json()["status"] == "EXTRACTED"
+
+    # Step 2: EXTRACTED -> CHUNKED
+    assert relay.publish_batch() == 1
+    assert consumer.run_once(block=False) == 1
+    assert client.get(f"/documents/{doc_id}").json()["status"] == "CHUNKED"
+    assert _scalar(engine, "select count(*) from chunks") >= 1
+
+    # Step 3: CHUNKED -> EMBEDDED
+    assert relay.publish_batch() == 1
+    assert consumer.run_once(block=False) == 1
+    assert client.get(f"/documents/{doc_id}").json()["status"] == "EMBEDDED"
+    assert _scalar(engine, "select count(*) from chunks where embedding is not null") >= 1
+    assert (
+        _scalar(engine, "select count(*) from outbox where event_type = 'document.embedded'") == 1
+    )

@@ -66,6 +66,21 @@ class DocumentFailed(EventPayload):
     error: str
 
 
+@register
+class DocumentChunked(EventPayload):
+    event_type: ClassVar[str] = "document.chunked"
+    document_id: UUID
+    chunk_count: int
+    text_key: str
+
+
+@register
+class DocumentEmbedded(EventPayload):
+    event_type: ClassVar[str] = "document.embedded"
+    document_id: UUID
+    chunk_count: int
+
+
 def make_event(payload: EventPayload, *, user_id: UUID, correlation_id: str | None = None) -> Event:
     return Event(
         type=payload.event_type,

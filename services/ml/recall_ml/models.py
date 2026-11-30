@@ -1,0 +1,79 @@
+"""ML model loading and inference — loaded once at startup, shared across requests."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import numpy as np
+from sentence_transformers import CrossEncoder, SentenceTransformer
+
+if TYPE_CHECKING:
+    pass
+
+_CACHE = Path(os.environ.get("MODEL_CACHE_DIR", "models_cache"))
+
+EMBED_MODEL = os.environ.get("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
+RERANK_MODEL = os.environ.get("RERANK_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")
+NLI_MODEL = os.environ.get("NLI_MODEL", "cross-encoder/nli-MiniLM2-L6-H768")
+
+
+@dataclass
+class Models:
+    embedder: SentenceTransformer
+    reranker: CrossEncoder
+    nli: CrossEncoder
+
+
+_models: Models | None = None
+
+
+def load_models() -> Models:
+    """Load all models from cache (or download on first run)."""
+    global _models
+    if _models is not None:
+        return _models
+    _CACHE.mkdir(parents=True, exist_ok=True)
+    embedder = SentenceTransformer(EMBED_MODEL, cache_folder=str(_CACHE))
+    reranker = CrossEncoder(RERANK_MODEL, max_length=512, automodel_args={"torch_dtype": "auto"})
+    nli = CrossEncoder(NLI_MODEL, max_length=512, automodel_args={"torch_dtype": "auto"})
+    _models = Models(embedder=embedder, reranker=reranker, nli=nli)
+    return _models
+
+
+def embed(texts: list[str]) -> list[list[float]]:
+    """Embed a batch of texts → list of float vectors."""
+    m = load_models()
+    vecs: np.ndarray = m.embedder.encode(
+        texts,
+        normalize_embeddings=True,
+        batch_size=64,
+        show_progress_bar=False,
+    )
+    return vecs.tolist()
+
+
+def rerank(query: str, passages: list[str]) -> list[float]:
+    """Score query-passage pairs with cross-encoder; higher is better."""
+    m = load_models()
+    pairs = [(query, p) for p in passages]
+    scores: np.ndarray = m.reranker.predict(pairs, show_progress_bar=False)
+    return scores.tolist()
+
+
+def entail(premise: str, hypotheses: list[str]) -> list[float]:
+    """Return entailment probability for each (premise, hypothesis) pair.
+
+    The nli-MiniLM2 label order is: contradiction, neutral, entailment.
+    """
+    import torch
+    from torch.nn.functional import softmax
+
+    m = load_models()
+    pairs = [(premise, h) for h in hypotheses]
+    logits: np.ndarray = m.nli.predict(pairs, apply_softmax=False, show_progress_bar=False)
+    probs = softmax(torch.tensor(logits), dim=-1).numpy()
+    # entailment is last column (index 2)
+    return probs[:, 2].tolist()

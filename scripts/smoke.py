@@ -39,7 +39,7 @@ def main() -> None:
         if first.status_code != 202:
             raise SystemExit(f"expected 202, got {first.status_code}: {first.text}")
         doc_id = first.json()["id"]
-        done = wait_for(client, doc_id, "EXTRACTED")
+        done = wait_for(client, doc_id, "EMBEDDED", timeout=120)
         if done["page_count"] != 3:
             raise SystemExit(f"expected 3 pages, got {done['page_count']}")
 
