@@ -157,7 +157,7 @@ services:
       retries: 20
 
   traefik:
-    image: traefik:v3.2
+    image: traefik:v3.8
     restart: unless-stopped
     command: ["--configFile=/etc/traefik/traefik.yml"]
     ports:
