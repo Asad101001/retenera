@@ -1,0 +1,106 @@
+{
+  "corpus": [
+    {
+      "id": "00000000-0000-0000-0000-000000000101",
+      "text": "The transactional outbox pattern writes domain events to a database table in the same ACID transaction as the state change, guaranteeing at-least-once delivery without two-phase commit."
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000102",
+      "text": "Redis Streams consumer groups use XREADGROUP for normal delivery and XAUTOCLAIM to recover pending messages from crashed workers after an idle timeout."
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000103",
+      "text": "HNSW indexes in pgvector support incremental cosine similarity search without full index rebuilds, controlled by m and ef_construction parameters."
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000104",
+      "text": "Reciprocal Rank Fusion combines multiple ranked lists using 1 / (k + rank) with k=60, avoiding score calibration issues between BM25 and vector similarity."
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000105",
+      "text": "Natural Language Inference cross-encoders score whether a retrieved passage entails the user query, allowing the system to abstain when evidence is insufficient."
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000106",
+      "text": "SuperMemo SM-2 schedules spaced repetition reviews by updating an easiness factor and multiplying intervals after successful recall, resetting repetitions on lapses."
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000107",
+      "text": "Circuit breakers trip to an open state after consecutive upstream failures, shedding load and routing requests to a fallback provider or deferral queue."
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000108",
+      "text": "Token bucket rate limiters enforce per-provider RPM and TPM budgets by refilling tokens at a steady rate up to burst capacity."
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000109",
+      "text": "Dead-letter queues isolate poison messages that exhaust exponential backoff retries so healthy events continue flowing through the stream."
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000110",
+      "text": "Idempotency is enforced via a processed_events table keyed by (consumer, event_id) checked inside the same database transaction as the handler mutation."
+    }
+  ],
+  "queries": [
+    {
+      "query": "How does the transactional outbox guarantee event delivery without two-phase commit?",
+      "expected_id": "00000000-0000-0000-0000-000000000101",
+      "should_abstain": false
+    },
+    {
+      "query": "How do Redis Streams recover messages from a crashed worker?",
+      "expected_id": "00000000-0000-0000-0000-000000000102",
+      "should_abstain": false
+    },
+    {
+      "query": "Why use HNSW in pgvector for cosine similarity?",
+      "expected_id": "00000000-0000-0000-0000-000000000103",
+      "should_abstain": false
+    },
+    {
+      "query": "How does Reciprocal Rank Fusion combine BM25 and vector ranks?",
+      "expected_id": "00000000-0000-0000-0000-000000000104",
+      "should_abstain": false
+    },
+    {
+      "query": "When does NLI entailment cause the system to abstain?",
+      "expected_id": "00000000-0000-0000-0000-000000000105",
+      "should_abstain": false
+    },
+    {
+      "query": "How does SM-2 spaced repetition adjust intervals and easiness factor?",
+      "expected_id": "00000000-0000-0000-0000-000000000106",
+      "should_abstain": false
+    },
+    {
+      "query": "What happens when a circuit breaker trips open?",
+      "expected_id": "00000000-0000-0000-0000-000000000107",
+      "should_abstain": false
+    },
+    {
+      "query": "How does token bucket rate limiting enforce RPM and TPM?",
+      "expected_id": "00000000-0000-0000-0000-000000000108",
+      "should_abstain": false
+    },
+    {
+      "query": "What is the purpose of a dead-letter queue for poison messages?",
+      "expected_id": "00000000-0000-0000-0000-000000000109",
+      "should_abstain": false
+    },
+    {
+      "query": "How is idempotency enforced for stream consumers?",
+      "expected_id": "00000000-0000-0000-0000-000000000110",
+      "should_abstain": false
+    },
+    {
+      "query": "What is the capital city of Mars in 2099?",
+      "expected_id": null,
+      "should_abstain": true
+    },
+    {
+      "query": "How do you bake a chocolate souffle at 180 degrees?",
+      "expected_id": null,
+      "should_abstain": true
+    }
+  ]
+}

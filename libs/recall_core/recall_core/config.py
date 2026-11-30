@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     metrics_port: int = 9100
     ingest_artificial_delay_seconds: float = 0.0
     ml_base_url: str = "http://localhost:8001"
+    retrieval_rrf_k: int = 60
+    retrieval_top_k: int = 5
+    retrieval_rerank_pool: int = 20
+    retrieval_entailment_threshold: float = 0.35
     otel_endpoint: str | None = Field(default=None, validation_alias="OTEL_EXPORTER_OTLP_ENDPOINT")
     n8n_doc_ready_webhook_url: str | None = None
     n8n_hmac_secret: str = ""

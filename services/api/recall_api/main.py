@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from redis import Redis
 from sqlalchemy import Engine, text
 
+from recall_api.retrieval import QueryRequest, QueryResponse, retrieve_and_ground
 from recall_core.blobstore import BlobStore, make_blobstore
 from recall_core.config import Settings, get_settings
 from recall_core.db import make_engine, make_redis
@@ -235,6 +236,17 @@ def create_app(
     @app.get("/documents", response_model=list[DocumentOut])
     def list_documents(request: Request, limit: int = 50) -> list[DocumentOut]:
         return _query_documents(request.app.state.engine, cfg.default_user_id, limit)
+
+    @app.post("/query", response_model=QueryResponse)
+    def query_documents(body: QueryRequest, request: Request) -> QueryResponse:
+        return retrieve_and_ground(
+            request.app.state.engine,
+            user_id=cfg.default_user_id,
+            query=body.query,
+            settings=cfg,
+            document_id=body.document_id,
+            top_k=body.top_k,
+        )
 
     return app
 

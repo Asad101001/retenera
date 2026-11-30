@@ -32,6 +32,9 @@ jobs:
       - name: Unit tests
         run: .venv/bin/pytest tests/unit
 
+      - name: Retrieval eval gate
+        run: .venv/bin/python scripts/eval_retrieval.py
+
   integration-and-invariants:
     runs-on: ubuntu-latest
     services:

@@ -24,6 +24,17 @@ HTTP_SECONDS = Histogram(
     ["method", "route", "status"],
     buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
 )
+RETRIEVAL_SECONDS = Histogram(
+    "recall_retrieval_seconds",
+    "Hybrid retrieval + rerank + NLI wall time",
+    ["outcome"],
+    buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
+)
+RETRIEVAL_ABSTENTIONS = Counter(
+    "recall_retrieval_abstentions_total",
+    "Queries where retrieval abstained due to low evidence",
+    ["reason"],
+)
 
 
 def start_metrics_server(port: int) -> None:
