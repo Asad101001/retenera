@@ -90,7 +90,7 @@ def hybrid_search(
                 "select c.id, c.document_id, d.filename, c.seq, c.page_num, c.text "
                 "from chunks c join documents d on d.id = c.document_id "
                 f"where d.user_id = :user_id and c.embedding is not null {doc_filter}"
-                "order by c.embedding <=> :vec::vector limit :pool"
+                "order by c.embedding <=> cast(:vec as vector) limit :pool"
             ),
             params,
         )

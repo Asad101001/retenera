@@ -28,9 +28,9 @@ def test_hybrid_search_combines_vector_and_fts(clean: None, engine: Engine) -> N
             text(
                 "insert into chunks (document_id, seq, page_num, text, embedding) values "
                 "(:d, 0, 1, 'Transactional outbox guarantees reliable event delivery.', "
-                ":va::vector), "
+                "cast(:va as vector)), "
                 "(:d, 1, 2, 'Spaced repetition SM-2 schedules review intervals.', "
-                ":vb::vector)"
+                "cast(:vb as vector))"
             ),
             {"d": doc_id, "va": vec_a, "vb": vec_b},
         )

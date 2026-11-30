@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 5
     retrieval_rerank_pool: int = 20
     retrieval_entailment_threshold: float = 0.35
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.0-flash"
+    llm_timeout_seconds: float = 30.0
     otel_endpoint: str | None = Field(default=None, validation_alias="OTEL_EXPORTER_OTLP_ENDPOINT")
     n8n_doc_ready_webhook_url: str | None = None
     n8n_hmac_secret: str = ""

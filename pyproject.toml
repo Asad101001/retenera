@@ -7,13 +7,13 @@ extend-exclude = ["db/migrations/versions"]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["recall_core", "recall_api", "recall_relay", "recall_ingest"]
+known-first-party = ["recall_core", "recall_api", "recall_relay", "recall_ingest", "recall_analysis"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
-mypy_path = "libs/recall_core:services/api:services/relay:services/workers/ingest"
-packages = ["recall_core", "recall_api", "recall_relay", "recall_ingest"]
+mypy_path = "libs/recall_core:services/api:services/relay:services/workers/ingest:services/workers/analysis"
+packages = ["recall_core", "recall_api", "recall_relay", "recall_ingest", "recall_analysis"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]

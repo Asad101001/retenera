@@ -183,7 +183,7 @@ class IngestHandler:
 
         for row, vec in zip(rows, embeddings, strict=True):
             conn.execute(
-                text("update chunks set embedding = :vec::vector where id = :id"),
+                text("update chunks set embedding = cast(:vec as vector) where id = :id"),
                 {"vec": self._pg_vector(vec), "id": row.id},
             )
 

@@ -44,6 +44,21 @@ class DocumentOut(BaseModel):
     duplicate: bool = False
 
 
+class ConceptOut(BaseModel):
+    id: UUID
+    name: str
+    summary: str
+    source_document_id: UUID | None = None
+
+
+class QuestionOut(BaseModel):
+    id: UUID
+    concept_id: UUID
+    prompt: str
+    answer: str
+    difficulty: int
+
+
 def _query_documents(engine: Engine, user_id: UUID, limit: int = 50) -> list[DocumentOut]:
     limit = max(1, min(limit, 200))
     with engine.connect() as conn:
@@ -247,6 +262,48 @@ def create_app(
             document_id=body.document_id,
             top_k=body.top_k,
         )
+
+    @app.get("/concepts", response_model=list[ConceptOut])
+    def list_concepts(request: Request, limit: int = 50) -> list[ConceptOut]:
+        limit = max(1, min(limit, 200))
+        with request.app.state.engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "select id, name, summary, source_document_id from concepts "
+                    "where user_id = :u order by created_at desc limit :limit"
+                ),
+                {"u": cfg.default_user_id, "limit": limit},
+            ).all()
+        return [
+            ConceptOut(
+                id=r.id,
+                name=r.name,
+                summary=r.summary,
+                source_document_id=r.source_document_id,
+            )
+            for r in rows
+        ]
+
+    @app.get("/concepts/{concept_id}/questions", response_model=list[QuestionOut])
+    def list_concept_questions(concept_id: UUID, request: Request) -> list[QuestionOut]:
+        with request.app.state.engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "select id, concept_id, prompt, answer, difficulty from questions "
+                    "where user_id = :u and concept_id = :cid order by created_at desc"
+                ),
+                {"u": cfg.default_user_id, "cid": concept_id},
+            ).all()
+        return [
+            QuestionOut(
+                id=r.id,
+                concept_id=r.concept_id,
+                prompt=r.prompt,
+                answer=r.answer,
+                difficulty=r.difficulty,
+            )
+            for r in rows
+        ]
 
     return app
 

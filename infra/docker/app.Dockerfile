@@ -12,7 +12,8 @@ COPY libs/recall_core ./recall_core
 COPY services/api ./api
 COPY services/relay ./relay
 COPY services/workers/ingest ./ingest
-RUN pip install ./recall_core ./api ./relay ./ingest alembic==1.20.1 \
+COPY services/workers/analysis ./analysis
+RUN pip install ./recall_core ./api ./relay ./ingest ./analysis alembic==1.20.1 \
     && rm -rf /build
 
 WORKDIR /app

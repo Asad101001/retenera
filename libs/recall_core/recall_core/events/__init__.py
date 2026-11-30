@@ -81,6 +81,14 @@ class DocumentEmbedded(EventPayload):
     chunk_count: int
 
 
+@register
+class DocumentKnowledgeExtracted(EventPayload):
+    event_type: ClassVar[str] = "document.knowledge_extracted"
+    document_id: UUID
+    concept_count: int
+    question_count: int
+
+
 def make_event(payload: EventPayload, *, user_id: UUID, correlation_id: str | None = None) -> Event:
     return Event(
         type=payload.event_type,
