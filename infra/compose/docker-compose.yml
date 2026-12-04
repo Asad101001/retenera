@@ -20,6 +20,9 @@ x-app-env: &app-env
   N8N_DOC_READY_WEBHOOK_URL: ${N8N_DOC_READY_WEBHOOK_URL:-}
   N8N_HMAC_SECRET: ${N8N_HMAC_SECRET:-}
   ML_BASE_URL: http://ml:8001
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-}
 
 services:
   postgres:
@@ -130,6 +133,36 @@ services:
       timeout: 4s
       retries: 20
 
+  worker-analysis:
+    <<: *app
+    command: ["python", "-m", "recall_analysis"]
+    environment: *app-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9100/metrics', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  worker-learner:
+    <<: *app
+    command: ["python", "-m", "recall_learner"]
+    environment: *app-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9100/metrics', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
   ml:
     build:
       context: ../..
@@ -163,6 +196,9 @@ services:
       DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-dev-local-n8n-encryption-key-change-me}
       N8N_HMAC_SECRET: ${N8N_HMAC_SECRET:-}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-}
+      RECALL_API_URL: http://api:8000
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       N8N_DIAGNOSTICS_ENABLED: "false"
       GENERIC_TIMEZONE: UTC

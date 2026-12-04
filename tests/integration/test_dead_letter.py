@@ -1,0 +1,127 @@
+from uuid import UUID
+
+import httpx
+import pytest
+import redis as redis_lib
+from sqlalchemy import Connection, Engine, text
+
+import recall_ingest.handler as ingest_handler
+from recall_core.dlq import replay_dlq
+from recall_core.events import DocumentChunked, Event, make_event
+from recall_core.outbox import enqueue
+from recall_core.streams import StreamConsumer
+from recall_relay.relay import Relay
+
+USER = UUID("00000000-0000-0000-0000-000000000001")
+
+
+def _scalar(engine: Engine, sql: str, **params: object) -> object:
+    with engine.connect() as conn:
+        return conn.execute(text(sql), params).scalar()
+
+
+def _chunked_document(engine: Engine) -> UUID:
+    with engine.begin() as conn:
+        doc_id = conn.execute(
+            text(
+                "insert into documents (user_id, filename, content_type, content_hash, "
+                "object_key, size_bytes, status) values (:u, 'x.pdf', 'application/pdf', 'h', "
+                "'k', 1, 'CHUNKED') returning id"
+            ),
+            {"u": USER},
+        ).scalar_one()
+        conn.execute(
+            text("insert into chunks (document_id, seq, text) values (:d, 0, 'hello world')"),
+            {"d": doc_id},
+        )
+        enqueue(
+            conn,
+            make_event(
+                DocumentChunked(document_id=doc_id, chunk_count=1, text_key="t"), user_id=USER
+            ),
+        )
+    return UUID(str(doc_id))
+
+
+def test_dead_lettered_event_can_be_replayed_and_then_succeeds(
+    clean: None,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    blobstore: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ingest_handler, "_ML_MAX_ATTEMPTS", 2)
+    monkeypatch.setattr(ingest_handler, "_ML_BASE_DELAY", 0.0)
+    handler = ingest_handler.IngestHandler(blobstore)  # type: ignore[arg-type]
+    state = {"ml_up": False}
+
+    def embed(texts: list[str]) -> list[list[float]]:
+        if not state["ml_up"]:
+            raise httpx.ConnectError("ml down")
+        return [[0.0] * 384 for _ in texts]
+
+    monkeypatch.setattr(handler, "_call_embed", embed)
+    doc_id = _chunked_document(engine)
+    Relay(engine, redis_client).publish_batch()
+    consumer = StreamConsumer(
+        redis_client=redis_client,
+        engine=engine,
+        stream="events.document",
+        group="ingest",
+        consumer="c1",
+        handlers={"document.chunked": handler.on_document_chunked},
+        on_dead_letter=handler.on_dead_letter,
+        claim_idle_ms=0,
+    )
+    consumer.ensure_group()
+
+    consumer.run_once(block=False)
+
+    assert redis_client.xlen("dlq.events.document") == 1
+    assert consumer.pending_count() == 0
+    assert _scalar(engine, "select count(*) from processed_events") == 0
+    status = _scalar(engine, "select status from documents where id = :d", d=doc_id)
+    error = str(_scalar(engine, "select error from documents where id = :d", d=doc_id))
+    assert status == "CHUNKED"
+    assert error.startswith("dead-lettered:")
+
+    state["ml_up"] = True
+    assert replay_dlq(redis_client, "events.document") == 1
+    consumer.run_once(block=False)
+
+    assert _scalar(engine, "select status from documents where id = :d", d=doc_id) == "EMBEDDED"
+    assert redis_client.xlen("dlq.events.document") == 0
+    assert consumer.pending_count() == 0
+
+
+def test_poison_message_is_dead_lettered_after_max_deliveries(
+    clean: None, engine: Engine, redis_client: "redis_lib.Redis[str]"
+) -> None:
+    calls = {"n": 0}
+
+    def always_fails(conn: Connection, event: Event) -> None:
+        calls["n"] += 1
+        raise RuntimeError("boom")
+
+    _chunked_document(engine)
+    Relay(engine, redis_client).publish_batch()
+    consumer = StreamConsumer(
+        redis_client=redis_client,
+        engine=engine,
+        stream="events.document",
+        group="ingest",
+        consumer="c1",
+        handlers={"document.chunked": always_fails},
+        max_deliveries=3,
+        claim_idle_ms=0,
+    )
+    consumer.ensure_group()
+    for _ in range(8):
+        consumer.run_once(block=False)
+
+    assert calls["n"] == 3
+    assert redis_client.xlen("dlq.events.document") == 1
+    assert consumer.pending_count() == 0
+    entry = redis_client.xrange("dlq.events.document")[0][1]
+    assert "max deliveries exceeded" in entry["dlq_error"]
+    assert "event" in entry

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Recall — Review</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #111; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 1.25rem; margin: 1rem 0; }
+    .meta { color: #666; font-size: 0.85rem; margin-bottom: 0.5rem; }
+    .answer { background: #f6f8fa; padding: 0.75rem; border-radius: 6px; margin-top: 1rem; white-space: pre-wrap; }
+    button { padding: 0.5rem 0.9rem; margin: 0.25rem 0.25rem 0 0; border: 1px solid #bbb; border-radius: 6px; background: #fff; cursor: pointer; }
+    button:hover { background: #f0f0f0; }
+    #summary { color: #444; font-size: 0.9rem; }
+    a { color: #0366d6; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <p><a href="/">Home</a></p>
+  <h1>Review</h1>
+  <p id="summary"></p>
+  <div id="card" class="card">Loading...</div>
+  <script>
+    let current = null;
+    let shownAt = 0;
+
+    async function summary() {
+      const s = await (await fetch('/summary')).json();
+      document.getElementById('summary').textContent =
+        `${s.due} due · ${s.new_available} new · ${s.attempts_today} answered today · average mastery ${(s.average_mastery * 100).toFixed(0)}%`;
+    }
+
+    async function next() {
+      const items = await (await fetch('/due?limit=1')).json();
+      const card = document.getElementById('card');
+      if (!items.length) {
+        card.textContent = 'Nothing due. Come back later.';
+        current = null;
+        await summary();
+        return;
+      }
+      current = items[0];
+      shownAt = Date.now();
+      card.innerHTML = '';
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = `${current.concept_name} · ${current.is_new ? 'new' : 'review'} · difficulty ${current.difficulty}`;
+      const prompt = document.createElement('div');
+      prompt.textContent = current.prompt;
+      const reveal = document.createElement('button');
+      reveal.textContent = 'Show answer';
+      reveal.onclick = showAnswer;
+      card.append(meta, prompt, reveal);
+      await summary();
+    }
+
+    function showAnswer() {
+      const card = document.getElementById('card');
+      const answer = document.createElement('div');
+      answer.className = 'answer';
+      answer.textContent = current.answer;
+      card.append(answer);
+      const labels = ['0 blank', '1 wrong', '2 close', '3 hard', '4 good', '5 easy'];
+      labels.forEach((label, grade) => {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.onclick = () => grade_(grade);
+        card.append(b);
+      });
+      card.querySelector('button').remove();
+    }
+
+    async function grade_(grade) {
+      await fetch('/attempts', {
+        method: 'POST',
+        headers: {'content-type': 'application/json'},
+        body: JSON.stringify({question_id: current.question_id, grade, latency_ms: Date.now() - shownAt, attempt_id: crypto.randomUUID()}),
+      });
+      setTimeout(next, 400);
+    }
+
+    next();
+  </script>
+</body>
+</html>

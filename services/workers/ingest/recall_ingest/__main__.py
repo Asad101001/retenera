@@ -55,6 +55,8 @@ def main() -> None:
             "document.chunked": handler.on_document_chunked,
         },
         post_hooks=post_hooks,
+        on_dead_letter=handler.on_dead_letter,
+        max_deliveries=cfg.max_deliveries,
         claim_idle_ms=cfg.claim_idle_ms,
         block_ms=cfg.consumer_block_ms,
         batch=cfg.consumer_batch,

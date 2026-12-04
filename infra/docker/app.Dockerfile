@@ -13,7 +13,8 @@ COPY services/api ./api
 COPY services/relay ./relay
 COPY services/workers/ingest ./ingest
 COPY services/workers/analysis ./analysis
-RUN pip install ./recall_core ./api ./relay ./ingest ./analysis alembic==1.20.1 \
+COPY services/workers/learner ./learner
+RUN pip install ./recall_core ./api ./relay ./ingest ./analysis ./learner alembic==1.20.1 \
     && rm -rf /build
 
 WORKDIR /app

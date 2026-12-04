@@ -11,7 +11,6 @@ from redis import Redis
 from sqlalchemy import Connection, text
 
 from recall_core.blobstore import BlobStore
-from recall_core.dlq import send_to_dlq
 from recall_core.events import (
     DocumentChunked,
     DocumentEmbedded,
@@ -20,11 +19,11 @@ from recall_core.events import (
     DocumentUploaded,
     Event,
     make_event,
-    stream_for,
 )
 from recall_core.logging import get_logger
 from recall_core.outbox import enqueue
 from recall_core.retry import RetryExhausted, retry_with_backoff
+from recall_core.streams import DeadLetter
 from recall_ingest.chunking import chunk_pages
 from recall_ingest.extract import ExtractionError, extract_pdf
 
@@ -178,8 +177,7 @@ class IngestHandler:
                 retryable=(httpx.HTTPError, OSError, RuntimeError),
             )
         except RetryExhausted as exc:
-            self._route_to_dlq(event, str(exc), _ML_MAX_ATTEMPTS)
-            return
+            raise DeadLetter(str(exc), attempts=_ML_MAX_ATTEMPTS) from exc
 
         for row, vec in zip(rows, embeddings, strict=True):
             conn.execute(
@@ -245,14 +243,14 @@ class IngestHandler:
             )
         log.warning("document_failed", document_id=str(document_id), stage=stage, error=error)
 
-    def _route_to_dlq(self, event: Event, error: str, attempts: int) -> None:
-        if self._redis is None:
-            log.error("dlq_unavailable_no_redis", error=error[:200])
+    def on_dead_letter(self, conn: Connection, event: Event, error: str) -> None:
+        raw_id = event.payload.get("document_id")
+        if raw_id is None:
             return
-        stream = stream_for(event.type)
-        msg = {
-            "id": str(event.id),
-            "type": event.type,
-            "payload": event.model_dump_json(),
-        }
-        send_to_dlq(self._redis, stream, msg, error=error, attempts=attempts)
+        conn.execute(
+            text(
+                "update documents set error = :error, updated_at = now() "
+                "where id = :id and status <> 'FAILED'"
+            ),
+            {"error": f"dead-lettered: {error}"[:500], "id": raw_id},
+        )

@@ -15,6 +15,8 @@ from pydantic import BaseModel
 from redis import Redis
 from sqlalchemy import Engine, text
 
+from recall_api.learning import router as learning_router
+from recall_api.learning import utc_now
 from recall_api.retrieval import QueryRequest, QueryResponse, retrieve_and_ground
 from recall_core.blobstore import BlobStore, make_blobstore
 from recall_core.config import Settings, get_settings
@@ -106,6 +108,9 @@ def create_app(
             app.state.engine.dispose()
 
     app = FastAPI(title="Recall API", version="0.1.0", lifespan=lifespan)
+    app.state.settings = cfg
+    app.state.clock = utc_now
+    app.include_router(learning_router)
     app.mount("/metrics", make_asgi_app())
 
     @app.middleware("http")

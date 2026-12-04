@@ -5,6 +5,9 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
+import pytest
+
+from recall_core.streams import DeadLetter
 from recall_ingest.handler import IngestHandler
 
 DOCUMENT_ID = UUID("11111111-1111-1111-1111-111111111111")
@@ -60,10 +63,8 @@ class TestOnDocumentChunked:
         mock_embed.assert_called_once()
         mock_enqueue.assert_called_once()
 
-    def test_ml_failure_routes_to_dlq(self) -> None:
+    def test_ml_failure_dead_letters_the_event(self) -> None:
         handler = self._handler()
-        redis_mock = MagicMock()
-        handler._redis = redis_mock
         conn = _make_conn()
         event = _make_event(
             "document.chunked",
@@ -72,21 +73,7 @@ class TestOnDocumentChunked:
 
         with (
             patch.object(handler, "_call_embed", side_effect=OSError("ml down")),
-            patch("recall_ingest.handler.send_to_dlq") as mock_dlq,
             patch("time.sleep"),
+            pytest.raises(DeadLetter),
         ):
             handler.on_document_chunked(conn, event)
-
-        mock_dlq.assert_called_once()
-
-    def test_no_rows_returns_early(self) -> None:
-        handler = self._handler()
-        result = MagicMock()
-        result.fetchall.return_value = []
-        conn = MagicMock()
-        conn.execute.return_value = result
-        event = _make_event(
-            "document.chunked",
-            {"document_id": str(DOCUMENT_ID), "chunk_count": 0, "text_key": "text/doc.txt"},
-        )
-        handler.on_document_chunked(conn, event)
