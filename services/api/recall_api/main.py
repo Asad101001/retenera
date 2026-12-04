@@ -16,6 +16,7 @@ from redis import Redis
 from sqlalchemy import Engine, text
 
 from recall_api.agent import router as agent_router
+from recall_api.edge import router as edge_router
 from recall_api.learning import router as learning_router
 from recall_api.learning import utc_now
 from recall_api.retrieval import QueryRequest, QueryResponse, retrieve_and_ground
@@ -113,6 +114,7 @@ def create_app(
     app.state.clock = utc_now
     app.include_router(learning_router)
     app.include_router(agent_router)
+    app.include_router(edge_router)
     app.mount("/metrics", make_asgi_app())
 
     @app.middleware("http")

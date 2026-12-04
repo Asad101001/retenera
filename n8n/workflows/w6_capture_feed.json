@@ -1,0 +1,36 @@
+{
+  "name": "W6 - Capture Feed to Recall",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "recall-capture",
+        "httpMethod": "POST",
+        "responseMode": "onReceived"
+      },
+      "id": "w6-webhook",
+      "name": "Capture Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.RECALL_API_URL || 'http://api:8000'}}/edge/capture",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ title: $json.body.title || 'Captured Note', content: $json.body.content, source_url: $json.body.source_url || null }) }}"
+      },
+      "id": "w6-post-capture",
+      "name": "POST /edge/capture",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 300]
+    }
+  ],
+  "connections": {
+    "Capture Webhook": {"main": [[{"node": "POST /edge/capture", "type": "main", "index": 0}]]}
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"}
+}

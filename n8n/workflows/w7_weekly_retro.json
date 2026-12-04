@@ -1,0 +1,45 @@
+{
+  "name": "W7 - Weekly Study Retrospective",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "cronExpression", "expression": "0 18 * * 0"}]
+        }
+      },
+      "id": "w7-cron",
+      "name": "Sunday 18:00 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{$env.RECALL_API_URL || 'http://api:8000'}}/summary",
+        "options": {}
+      },
+      "id": "w7-summary",
+      "name": "Fetch Weekly Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
+        "text": "=Recall Weekly Retro: concepts={{$json.concepts || 0}}, due={{$json.due_count || 0}}, avg_mastery={{$json.avg_mastery || 0}}"
+      },
+      "id": "w7-telegram",
+      "name": "Send Weekly Retro",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [720, 300]
+    }
+  ],
+  "connections": {
+    "Sunday 18:00 UTC": {"main": [[{"node": "Fetch Weekly Summary", "type": "main", "index": 0}]]},
+    "Fetch Weekly Summary": {"main": [[{"node": "Send Weekly Retro", "type": "main", "index": 0}]]}
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"}
+}
