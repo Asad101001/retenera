@@ -7,7 +7,7 @@ execute external side effects; Tier 1 actions are approval-gated.
 
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -104,8 +104,11 @@ def generate_candidates(conn: Any, user_id: UUID, now: datetime) -> list[Candida
             CandidateOut(
                 candidate_key=f"session:{row.concept_id}",
                 action_type="schedule_session",
-                payload={"concept_id": str(row.concept_id), "concept_name": row.name,
-                         "due_questions": int(row.due_count)},
+                payload={
+                    "concept_id": str(row.concept_id),
+                    "concept_name": row.name,
+                    "due_questions": int(row.due_count),
+                },
                 tier=1,
                 priority=_priority(1.0, 0.25, min(2.0, 1.0 + int(row.due_count) / 10)),
                 reason="Reviews are due and need a place in the study plan.",
@@ -137,16 +140,27 @@ def generate_candidates(conn: Any, user_id: UUID, now: datetime) -> list[Candida
 
 
 def _audit(
-    conn: Any, user_id: UUID, run_id: UUID, action_id: UUID | None,
-    actor: str, action: str, detail: dict[str, Any],
+    conn: Any,
+    user_id: UUID,
+    run_id: UUID,
+    action_id: UUID | None,
+    actor: str,
+    action: str,
+    detail: dict[str, Any],
 ) -> None:
     conn.execute(
         text(
             "insert into audit_log (user_id, run_id, action_id, actor, action, detail) "
             "values (:u, :r, :a, :actor, :action, cast(:detail as jsonb))"
         ),
-        {"u": user_id, "r": run_id, "a": action_id, "actor": actor,
-         "action": action, "detail": json.dumps(detail)},
+        {
+            "u": user_id,
+            "r": run_id,
+            "a": action_id,
+            "actor": actor,
+            "action": action,
+            "detail": json.dumps(detail),
+        },
     )
 
 
@@ -157,12 +171,15 @@ def create_run(body: RunIn, request: Request) -> RunOut:
     now = request.app.state.clock()
     with request.app.state.engine.begin() as conn:
         existing = conn.execute(
-            text("select id, status, plan from agent_runs where user_id = :u and idempotency_key = :k"),
+            text(
+                "select id, status, plan from agent_runs where user_id = :u and idempotency_key = :k"
+            ),
             {"u": user_id, "k": body.idempotency_key},
         ).one_or_none()
         if existing is not None:
             return RunOut(
-                run_id=existing.id, status=existing.status,
+                run_id=existing.id,
+                status=existing.status,
                 candidates=[CandidateOut.model_validate(item) for item in (existing.plan or [])],
                 duplicate=True,
             )
@@ -189,13 +206,19 @@ def create_run(body: RunIn, request: Request) -> RunOut:
                 ":rationale, :key)"
             ),
             {
-                "id": run_id, "u": user_id, "mode": body.mode, "status": status,
+                "id": run_id,
+                "u": user_id,
+                "mode": body.mode,
+                "status": status,
                 "input": json.dumps(body.model_dump()),
-                "observation": json.dumps({
-                    "due": int(observation.due), "concepts": int(observation.concepts),
-                    "pending_approvals": int(observation.pending_approvals),
-                    "observed_at": now.isoformat(),
-                }),
+                "observation": json.dumps(
+                    {
+                        "due": int(observation.due),
+                        "concepts": int(observation.concepts),
+                        "pending_approvals": int(observation.pending_approvals),
+                        "observed_at": now.isoformat(),
+                    }
+                ),
                 "plan": json.dumps([item.model_dump() for item in selected]),
                 "rationale": "Selected from deterministic, ownership-scoped candidates.",
                 "key": body.idempotency_key,
@@ -209,7 +232,8 @@ def create_run(body: RunIn, request: Request) -> RunOut:
                 "(:r, 3, 'plan', 'completed', '{}'::jsonb, cast(:plan as jsonb))"
             ),
             {
-                "r": run_id, "input": json.dumps(body.model_dump()),
+                "r": run_id,
+                "input": json.dumps(body.model_dump()),
                 "output": json.dumps({"candidate_count": len(all_candidates)}),
                 "plan": json.dumps([item.model_dump() for item in selected]),
             },
@@ -225,18 +249,26 @@ def create_run(body: RunIn, request: Request) -> RunOut:
                     ":tier, :priority, :status, :idem)"
                 ),
                 {
-                    "id": action_id, "run": run_id, "u": user_id,
-                    "key": item.candidate_key, "type": item.action_type,
-                    "payload": json.dumps(item.payload), "tier": item.tier,
+                    "id": action_id,
+                    "run": run_id,
+                    "u": user_id,
+                    "key": item.candidate_key,
+                    "type": item.action_type,
+                    "payload": json.dumps(item.payload),
+                    "tier": item.tier,
                     "priority": item.priority,
                     "status": "approved" if item.tier == 0 else "proposed",
                     "idem": idem,
                 },
             )
             _audit(
-                conn, user_id, run_id, action_id, "agent", "candidate_created",
-                {"candidate_key": item.candidate_key, "tier": item.tier,
-                 "priority": item.priority},
+                conn,
+                user_id,
+                run_id,
+                action_id,
+                "agent",
+                "candidate_created",
+                {"candidate_key": item.candidate_key, "tier": item.tier, "priority": item.priority},
             )
     return RunOut(run_id=run_id, status=status, candidates=selected)
 
@@ -245,23 +277,31 @@ def create_run(body: RunIn, request: Request) -> RunOut:
 def get_run(run_id: UUID, request: Request) -> dict[str, Any]:
     user_id = request.app.state.settings.default_user_id
     with request.app.state.engine.connect() as conn:
-        row = conn.execute(
-            text(
-                "select id, mode, status, input, observation, plan, rationale, error, "
-                "started_at, finished_at from agent_runs where id = :id and user_id = :u"
-            ),
-            {"id": run_id, "u": user_id},
-        ).mappings().one_or_none()
+        row = (
+            conn.execute(
+                text(
+                    "select id, mode, status, input, observation, plan, rationale, error, "
+                    "started_at, finished_at from agent_runs where id = :id and user_id = :u"
+                ),
+                {"id": run_id, "u": user_id},
+            )
+            .mappings()
+            .one_or_none()
+        )
         if row is None:
             raise HTTPException(404, "agent run not found")
-        actions = conn.execute(
-            text(
-                "select id, action_type, payload, tier, priority, status, decision_at, "
-                "executed_at from proposed_actions where run_id = :r and user_id = :u "
-                "order by priority desc, created_at"
-            ),
-            {"r": run_id, "u": user_id},
-        ).mappings().all()
+        actions = (
+            conn.execute(
+                text(
+                    "select id, action_type, payload, tier, priority, status, decision_at, "
+                    "executed_at from proposed_actions where run_id = :r and user_id = :u "
+                    "order by priority desc, created_at"
+                ),
+                {"r": run_id, "u": user_id},
+            )
+            .mappings()
+            .all()
+        )
     return {"run": dict(row), "actions": [dict(item) for item in actions]}
 
 
@@ -284,11 +324,18 @@ def decide_action(action_id: UUID, body: DecisionIn, request: Request) -> Action
             raise HTTPException(409, f"action is already {row.status}")
         status = "approved" if body.decision == "approve" else "rejected"
         conn.execute(
-            text("update proposed_actions set status = :status, decision_at = now() where id = :id"),
+            text(
+                "update proposed_actions set status = :status, decision_at = now() where id = :id"
+            ),
             {"status": status, "id": action_id},
         )
         _audit(
-            conn, user_id, row.run_id, action_id, "user", f"action_{body.decision}d",
+            conn,
+            user_id,
+            row.run_id,
+            action_id,
+            "user",
+            f"action_{body.decision}d",
             {"action_type": row.action_type},
         )
         remaining = conn.execute(
@@ -313,12 +360,16 @@ def decide_action(action_id: UUID, body: DecisionIn, request: Request) -> Action
 def pending_approvals(request: Request) -> list[dict[str, Any]]:
     user_id = request.app.state.settings.default_user_id
     with request.app.state.engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "select id, run_id, action_type, payload, priority, created_at "
-                "from proposed_actions where user_id = :u and tier = 1 and status = 'proposed' "
-                "order by priority desc, created_at"
-            ),
-            {"u": user_id},
-        ).mappings().all()
+        rows = (
+            conn.execute(
+                text(
+                    "select id, run_id, action_type, payload, priority, created_at "
+                    "from proposed_actions where user_id = :u and tier = 1 and status = 'proposed' "
+                    "order by priority desc, created_at"
+                ),
+                {"u": user_id},
+            )
+            .mappings()
+            .all()
+        )
     return [dict(row) for row in rows]
