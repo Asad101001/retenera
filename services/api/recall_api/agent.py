@@ -94,7 +94,8 @@ def generate_candidates(conn: Any, user_id: UUID, now: datetime) -> list[Candida
             "select q.concept_id, c.name, count(*) as due_count "
             "from question_schedule s join questions q on q.id = s.question_id "
             "join concepts c on c.id = q.concept_id "
-            "where s.user_id = :u and s.due_at <= :now "
+            "where s.user_id = :u and q.user_id = :u and c.user_id = :u "
+            "and s.due_at <= :now "
             "group by q.concept_id, c.name order by due_count desc limit 20"
         ),
         {"u": user_id, "now": now},
@@ -170,13 +171,24 @@ def create_run(body: RunIn, request: Request) -> RunOut:
     user_id = cfg.default_user_id
     now = request.app.state.clock()
     with request.app.state.engine.begin() as conn:
+        # Serialize concurrent runs sharing an idempotency key for the same user.
+        conn.execute(
+            text("select pg_advisory_xact_lock(hashtext(:lock_key))"),
+            {"lock_key": f"{user_id}:{body.idempotency_key}"},
+        )
         existing = conn.execute(
             text(
-                "select id, status, plan from agent_runs where user_id = :u and idempotency_key = :k"
+                "select id, status, input, plan from agent_runs "
+                "where user_id = :u and idempotency_key = :k"
             ),
             {"u": user_id, "k": body.idempotency_key},
         ).one_or_none()
         if existing is not None:
+            if existing.input != body.model_dump():
+                raise HTTPException(
+                    409,
+                    "idempotency_key already used with a different request payload",
+                )
             return RunOut(
                 run_id=existing.id,
                 status=existing.status,
@@ -257,6 +269,7 @@ def create_run(body: RunIn, request: Request) -> RunOut:
                     "payload": json.dumps(item.payload),
                     "tier": item.tier,
                     "priority": item.priority,
+                    # Tier 0 is pre-authorized (approved for background execution, not yet run).
                     "status": "approved" if item.tier == 0 else "proposed",
                     "idem": idem,
                 },

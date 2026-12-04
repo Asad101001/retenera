@@ -3,29 +3,26 @@
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
-from recall_ml.models import embed, entail, load_models, rerank
+from recall_ml.models import embed, entail, load_models, models_ready, rerank
 
 log = logging.getLogger("recall.ml")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    log.info("Loading ML models…")
-    load_models()
-    log.info("Models ready")
+    log.info("Starting background ML model loader...")
+    threading.Thread(target=load_models, name="ml-model-loader", daemon=True).start()
     yield
 
 
 app = FastAPI(title="Recall ML Service", lifespan=lifespan)
-
-
-# ── request / response schemas ──────────────────────────────────────────────
 
 
 class EmbedRequest(BaseModel):
@@ -55,9 +52,6 @@ class EntailResponse(BaseModel):
     entailment_probs: list[float]
 
 
-# ── endpoints ────────────────────────────────────────────────────────────────
-
-
 @app.post("/embed", response_model=EmbedResponse)
 def embed_endpoint(req: EmbedRequest) -> EmbedResponse:
     vecs = embed(req.texts)
@@ -77,5 +71,5 @@ def entail_endpoint(req: EntailRequest) -> EntailResponse:
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def health() -> dict[str, object]:
+    return {"status": "ok", "models_ready": models_ready()}

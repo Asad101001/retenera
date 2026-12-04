@@ -1,17 +1,14 @@
-"""ML model loading and inference — loaded once at startup, shared across requests."""
+"""ML model loading and inference — thread-safe lazy/background loading."""
 
 from __future__ import annotations
 
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import numpy as np
 from sentence_transformers import CrossEncoder, SentenceTransformer
-
-if TYPE_CHECKING:
-    pass
 
 _CACHE = Path(os.environ.get("MODEL_CACHE_DIR", "models_cache"))
 
@@ -28,23 +25,34 @@ class Models:
 
 
 _models: Models | None = None
+_models_lock = threading.Lock()
+
+
+def models_ready() -> bool:
+    """Return True once all models are loaded in memory."""
+    return _models is not None
 
 
 def load_models() -> Models:
-    """Load all models from cache (or download on first run)."""
+    """Load all models from cache (or download on first run), thread-safely."""
     global _models
     if _models is not None:
         return _models
-    _CACHE.mkdir(parents=True, exist_ok=True)
-    embedder = SentenceTransformer(EMBED_MODEL, cache_folder=str(_CACHE))
-    reranker = CrossEncoder(RERANK_MODEL, max_length=512, automodel_args={"torch_dtype": "auto"})
-    nli = CrossEncoder(NLI_MODEL, max_length=512, automodel_args={"torch_dtype": "auto"})
-    _models = Models(embedder=embedder, reranker=reranker, nli=nli)
-    return _models
+    with _models_lock:
+        if _models is not None:
+            return _models
+        _CACHE.mkdir(parents=True, exist_ok=True)
+        embedder = SentenceTransformer(EMBED_MODEL, cache_folder=str(_CACHE))
+        reranker = CrossEncoder(
+            RERANK_MODEL, max_length=512, automodel_args={"torch_dtype": "auto"}
+        )
+        nli = CrossEncoder(NLI_MODEL, max_length=512, automodel_args={"torch_dtype": "auto"})
+        _models = Models(embedder=embedder, reranker=reranker, nli=nli)
+        return _models
 
 
 def embed(texts: list[str]) -> list[list[float]]:
-    """Embed a batch of texts → list of float vectors."""
+    """Embed a batch of texts -> list of float vectors."""
     m = load_models()
     vecs: np.ndarray = m.embedder.encode(
         texts,
@@ -75,5 +83,4 @@ def entail(premise: str, hypotheses: list[str]) -> list[float]:
     pairs = [(premise, h) for h in hypotheses]
     logits: np.ndarray = m.nli.predict(pairs, apply_softmax=False, show_progress_bar=False)
     probs = softmax(torch.tensor(logits), dim=-1).numpy()
-    # entailment is last column (index 2)
     return probs[:, 2].tolist()
