@@ -89,6 +89,32 @@ class DocumentKnowledgeExtracted(EventPayload):
     question_count: int
 
 
+@register
+class AttemptSubmitted(EventPayload):
+    event_type: ClassVar[str] = "attempt.submitted"
+    attempt_id: UUID
+    question_id: UUID
+    concept_id: UUID
+    grade: int
+
+
+@register
+class MasteryUpdated(EventPayload):
+    event_type: ClassVar[str] = "mastery.updated"
+    concept_id: UUID
+    question_id: UUID
+    mastery: float
+    next_due_at: datetime | None = None
+
+
+@register
+class ReminderDue(EventPayload):
+    event_type: ClassVar[str] = "reminder.due"
+    reminder_id: UUID
+    due_count: int
+    new_count: int
+
+
 def make_event(payload: EventPayload, *, user_id: UUID, correlation_id: str | None = None) -> Event:
     return Event(
         type=payload.event_type,

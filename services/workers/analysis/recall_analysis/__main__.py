@@ -37,6 +37,7 @@ def main() -> None:
         group="analysis",
         consumer=f"analysis-{platform.node() or 'host'}-{os.getpid()}",
         handlers={"document.embedded": handler.on_document_embedded},
+        max_deliveries=cfg.max_deliveries,
         claim_idle_ms=cfg.claim_idle_ms,
         block_ms=cfg.consumer_block_ms,
         batch=cfg.consumer_batch,

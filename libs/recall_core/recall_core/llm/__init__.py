@@ -74,12 +74,12 @@ class GeminiProvider:
             raise RuntimeError("GEMINI_API_KEY not configured")
         full_prompt = f"{system}\n\n{prompt}" if system else prompt
         url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.model}:generateContent?key={self.api_key}"
+            f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
         )
         with httpx.Client(timeout=self.timeout) as client:
             resp = client.post(
                 url,
+                headers={"x-goog-api-key": self.api_key},
                 json={
                     "contents": [{"parts": [{"text": full_prompt}]}],
                     "generationConfig": {"maxOutputTokens": max_tokens},

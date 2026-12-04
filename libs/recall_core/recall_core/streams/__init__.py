@@ -7,16 +7,25 @@ from redis import Redis
 from redis.exceptions import RedisError, ResponseError
 from sqlalchemy import Connection, Engine, text
 
+from recall_core.dlq import send_to_dlq
 from recall_core.events import Event
 from recall_core.logging import correlation_context, get_logger
-from recall_core.metrics import EVENTS_PROCESSED, HANDLER_SECONDS, STREAM_PENDING
+from recall_core.metrics import DEAD_LETTERED, EVENTS_PROCESSED, HANDLER_SECONDS, STREAM_PENDING
 from recall_core.tracing import span
 
 Handler = Callable[[Connection, Event], None]
 PostHook = Callable[[Event], None]
+DeadLetterHook = Callable[[Connection, Event, str], None]
 Message = tuple[str, dict[str, str] | None]
 
 log = get_logger("recall.streams")
+
+
+class DeadLetter(Exception):
+    def __init__(self, error: str, attempts: int = 0) -> None:
+        super().__init__(error)
+        self.error = error
+        self.attempts = attempts
 
 
 class StreamConsumer:
@@ -30,6 +39,8 @@ class StreamConsumer:
         consumer: str,
         handlers: dict[str, Handler],
         post_hooks: dict[str, PostHook] | None = None,
+        on_dead_letter: DeadLetterHook | None = None,
+        max_deliveries: int = 5,
         claim_idle_ms: int = 30000,
         block_ms: int = 1000,
         batch: int = 10,
@@ -41,6 +52,8 @@ class StreamConsumer:
         self.consumer = consumer
         self.handlers = handlers
         self.post_hooks = post_hooks or {}
+        self.on_dead_letter = on_dead_letter
+        self.max_deliveries = max_deliveries
         self.claim_idle_ms = claim_idle_ms
         self.block_ms = block_ms
         self.batch = batch
@@ -55,7 +68,7 @@ class StreamConsumer:
     def run_once(self, *, block: bool = True) -> int:
         handled = 0
         for msg_id, fields in self._claim_stale():
-            self._handle(msg_id, fields)
+            self._handle(msg_id, fields, redelivered=True)
             handled += 1
         for msg_id, fields in self._read_new(block):
             self._handle(msg_id, fields)
@@ -118,7 +131,37 @@ class StreamConsumer:
     def _ack(self, msg_id: str) -> None:
         self.redis.xack(self.stream, self.group, msg_id)
 
-    def _handle(self, msg_id: str, fields: dict[str, str] | None) -> None:
+    def _delivery_count(self, msg_id: str) -> int:
+        entries = self.redis.xpending_range(
+            self.stream, self.group, min=msg_id, max=msg_id, count=1
+        )
+        return int(entries[0]["times_delivered"]) if entries else 0
+
+    def _dead_letter(
+        self,
+        msg_id: str,
+        fields: dict[str, str] | None,
+        event: Event | None,
+        error: str,
+        attempts: int,
+    ) -> None:
+        send_to_dlq(self.redis, self.stream, dict(fields or {}), error, attempts)
+        if event is not None and self.on_dead_letter is not None:
+            try:
+                with self.engine.begin() as conn:
+                    self.on_dead_letter(conn, event, error)
+            except Exception:
+                log.exception("dead_letter_hook_failed", event_id=str(event.id))
+        self._ack(msg_id)
+        reason = "max_deliveries" if error.startswith("max deliveries") else "handler"
+        DEAD_LETTERED.labels(self.group, reason).inc()
+        EVENTS_PROCESSED.labels(
+            self.group, event.type if event else "unknown", "dead_lettered"
+        ).inc()
+
+    def _handle(
+        self, msg_id: str, fields: dict[str, str] | None, *, redelivered: bool = False
+    ) -> None:
         raw = (fields or {}).get("event")
         if raw is None:
             log.error("malformed_message", stream=self.stream, message_id=msg_id)
@@ -138,6 +181,13 @@ class StreamConsumer:
             EVENTS_PROCESSED.labels(self.group, event.type, "ignored").inc()
             self._ack(msg_id)
             return
+        if redelivered:
+            deliveries = self._delivery_count(msg_id)
+            if deliveries > self.max_deliveries:
+                self._dead_letter(
+                    msg_id, fields, event, f"max deliveries exceeded ({deliveries})", deliveries
+                )
+                return
         outcome = "error"
         started = time.monotonic()
         fresh = 0
@@ -155,6 +205,9 @@ class StreamConsumer:
                         if fresh and handler is not None:
                             handler(conn, event)
                     outcome = "processed" if fresh else "duplicate"
+                except DeadLetter as exc:
+                    self._dead_letter(msg_id, fields, event, exc.error, exc.attempts)
+                    return
                 except Exception:
                     log.exception(
                         "handler_failed",

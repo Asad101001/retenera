@@ -88,3 +88,33 @@ wait_status() {
   echo "document $id did not reach $want within ${timeout}s (status: $(doc_status "$id"))"
   return 1
 }
+
+SECTION() {
+  echo
+  echo "== $* =="
+}
+
+NOTE() {
+  echo "$*"
+}
+
+wait_for_status() {
+  wait_status "$@"
+}
+
+internal_token() {
+  grep -E '^INTERNAL_API_TOKEN=' .env | cut -d= -f2
+}
+
+fire_tick() {
+  local name="$1" key="$2"
+  curl -s -X POST "$BASE_URL/internal/ticks/$name" \
+    -H "content-type: application/json" \
+    -H "x-recall-internal-token: $(internal_token)" \
+    -d "{\"key\": \"$key\"}"
+}
+
+seed_due_question() {
+  local label="$1" hours_overdue="${2:-1}"
+  sql "with c as (insert into concepts (user_id, name) values ('00000000-0000-0000-0000-000000000001', '$label') on conflict (user_id, name) do update set summary = excluded.summary returning id), q as (insert into questions (user_id, concept_id, prompt, answer) select '00000000-0000-0000-0000-000000000001', id, 'Drill question for $label', 'Drill answer' from c returning id, user_id) insert into question_schedule (question_id, user_id, due_at) select id, user_id, now() - interval '$hours_overdue hours' from q"
+}

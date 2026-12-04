@@ -58,7 +58,7 @@ def redis_client() -> "Iterator[redis_lib.Redis[str]]":
 @pytest.fixture
 def clean(engine: Engine, redis_client: "redis_lib.Redis[str]") -> None:
     with engine.begin() as conn:
-        conn.execute(text("truncate documents, outbox, processed_events cascade"))
+        conn.execute(text("truncate documents, outbox, processed_events, ticks, reminders cascade"))
     redis_client.flushdb()
 
 

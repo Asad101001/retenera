@@ -1,0 +1,198 @@
+{
+  "name": "W2 Nightly Tick",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 2 * * *"
+            }
+          ]
+        }
+      },
+      "id": "w2-schedule",
+      "name": "Nightly 02:00 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const key = new Date().toISOString().slice(0, 10);\nreturn [{ json: { key } }];"
+      },
+      "id": "w2-key",
+      "name": "Build Date Key",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.RECALL_API_URL }}/internal/ticks/nightly",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-recall-internal-token",
+              "value": "={{ $env.INTERNAL_API_TOKEN }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ key: $json.key }) }}"
+      },
+      "id": "w2-tick",
+      "name": "Run Nightly Tick",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "executed",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "executed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "w2-if",
+      "name": "Executed Now",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = (($json.result || {}).digest) || {};\nconst weakest = (d.weakest || []).join(', ') || 'none yet';\nconst text = `Recall morning digest: ${d.due || 0} reviews due, ${d.new || 0} new cards. Weakest: ${weakest}.`;\nreturn [{ json: { text } }];"
+      },
+      "id": "w2-format",
+      "name": "Format Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "id": "w2-telegram",
+      "name": "Send Telegram Message",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        240
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "recall-telegram-bot",
+          "name": "Recall Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Nightly 02:00 UTC": {
+      "main": [
+        [
+          {
+            "node": "Build Date Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Date Key": {
+      "main": [
+        [
+          {
+            "node": "Run Nightly Tick",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Nightly Tick": {
+      "main": [
+        [
+          {
+            "node": "Executed Now",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Executed Now": {
+      "main": [
+        [
+          {
+            "node": "Format Digest",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Format Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "recall-phase-5"
+    }
+  ]
+}

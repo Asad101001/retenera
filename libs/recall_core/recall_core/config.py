@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     n8n_doc_ready_webhook_url: str | None = None
     n8n_hmac_secret: str = ""
     n8n_webhook_timeout_seconds: float = 5.0
+    max_deliveries: int = 5
+    internal_api_token: str = ""
+    reminder_bucket_hours: int = 6
+    new_cards_per_request: int = 5
 
     @field_validator("otel_endpoint", "n8n_doc_ready_webhook_url")
     @classmethod

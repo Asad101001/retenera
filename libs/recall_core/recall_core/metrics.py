@@ -39,3 +39,11 @@ RETRIEVAL_ABSTENTIONS = Counter(
 
 def start_metrics_server(port: int) -> None:
     start_http_server(port)
+
+
+ATTEMPTS = Counter("recall_attempts_total", "Study attempts recorded", ["outcome"])
+TICKS = Counter("recall_ticks_total", "Scheduled tick executions", ["name", "outcome"])
+LEARNER_UPDATES = Counter("recall_learner_updates_total", "Learner state rebuilds", ["kind"])
+DEAD_LETTERED = Counter(
+    "recall_dead_lettered_total", "Messages moved to a DLQ", ["group", "reason"]
+)
