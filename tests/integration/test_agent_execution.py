@@ -1,0 +1,105 @@
+"""Integration tests for Phase 6B agent job claiming, execution, and lease recovery."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from uuid import UUID
+
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, text
+
+from recall_agent.worker import AgentWorker
+from recall_api.main import create_app
+from recall_core.blobstore import FilesystemBlobStore
+from recall_core.config import Settings
+
+DEFAULT_USER = UUID("00000000-0000-0000-0000-000000000001")
+
+
+def test_agent_run_enqueues_and_worker_executes_tier0_job(
+    clean: None,
+    engine: Engine,
+    redis_client: object,
+    blobstore: FilesystemBlobStore,
+) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into concepts (user_id, name, summary) "
+                "values (:u, 'Transactional Outbox', 'ACID event table pattern')"
+            ),
+            {"u": DEFAULT_USER},
+        )
+
+    app = create_app(
+        engine=engine,
+        redis_client=redis_client,  # type: ignore[arg-type]
+        blobstore=blobstore,
+        settings=Settings(default_user_id=DEFAULT_USER),
+    )
+    app.state.clock = lambda: datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
+
+    with TestClient(app) as client:
+        resp = client.post(
+            "/agent/runs",
+            json={"mode": "proactive", "available_minutes": 30, "idempotency_key": "it-run-001"},
+        )
+        assert resp.status_code == 202
+        run_id = resp.json()["run_id"]
+
+        worker = AgentWorker(engine, worker_id="it-worker")
+        assert worker.process_one() is True
+
+        detail = client.get(f"/agent/runs/{run_id}").json()
+        assert detail["run"]["status"] == "completed"
+        assert detail["actions"][0]["status"] == "executed"
+        assert detail["jobs"][0]["status"] == "completed"
+
+
+def test_expired_lease_is_recovered_by_another_worker(clean: None, engine: Engine) -> None:
+    with engine.begin() as conn:
+        cid = conn.execute(
+            text(
+                "insert into concepts (user_id, name, summary) "
+                "values (:u, 'HNSW Index', 'Approximate nearest neighbor graph') returning id"
+            ),
+            {"u": DEFAULT_USER},
+        ).scalar_one()
+        run_id = conn.execute(
+            text(
+                "insert into agent_runs (user_id, mode, status, idempotency_key) "
+                "values (:u, 'proactive', 'planned', 'lease-recovery-001') returning id"
+            ),
+            {"u": DEFAULT_USER},
+        ).scalar_one()
+        action_id = conn.execute(
+            text(
+                "insert into proposed_actions "
+                "(run_id, user_id, candidate_key, action_type, payload, "
+                "tier, status, idempotency_key) "
+                "values (:r, :u, 'quiz:hnsw', 'generate_quiz', "
+                "cast(:p as jsonb), 0, 'approved', 'act-lease-001') returning id"
+            ),
+            {"r": run_id, "u": DEFAULT_USER, "p": f'{{"concept_id": "{cid}"}}'},
+        ).scalar_one()
+        conn.execute(
+            text(
+                "insert into agent_jobs "
+                "(action_id, run_id, user_id, action_type, payload, status, attempts, "
+                "lease_owner, lease_expires_at) "
+                "values (:a, :r, :u, 'generate_quiz', cast(:p as jsonb), 'running', 1, "
+                "'dead-worker', now() - interval '5 minutes')"
+            ),
+            {"a": action_id, "r": run_id, "u": DEFAULT_USER, "p": f'{{"concept_id": "{cid}"}}'},
+        )
+
+    worker = AgentWorker(engine, worker_id="survivor-worker")
+    assert worker.process_one() is True
+
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("select status, attempts from agent_jobs where action_id = :a"),
+            {"a": action_id},
+        ).one()
+        assert row.status == "completed"
+        assert row.attempts == 2

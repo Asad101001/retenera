@@ -4,6 +4,7 @@
 -e services/workers/ingest
 -e services/workers/analysis
 -e services/workers/learner
+-e services/workers/agent
 alembic==1.20.1
 httpx==0.29.0
 pytest==9.2.0

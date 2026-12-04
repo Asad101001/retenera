@@ -140,6 +140,30 @@ def generate_candidates(conn: Any, user_id: UUID, now: datetime) -> list[Candida
     return candidates[:8]
 
 
+def _enqueue_job(
+    conn: Any,
+    action_id: UUID,
+    run_id: UUID,
+    user_id: UUID,
+    action_type: str,
+    payload: dict[str, Any],
+) -> None:
+    conn.execute(
+        text(
+            "insert into agent_jobs (action_id, run_id, user_id, action_type, payload) "
+            "values (:aid, :rid, :u, :atype, cast(:payload as jsonb)) "
+            "on conflict (action_id) do nothing"
+        ),
+        {
+            "aid": action_id,
+            "rid": run_id,
+            "u": user_id,
+            "atype": action_type,
+            "payload": json.dumps(payload),
+        },
+    )
+
+
 def _audit(
     conn: Any,
     user_id: UUID,
@@ -274,6 +298,8 @@ def create_run(body: RunIn, request: Request) -> RunOut:
                     "idem": idem,
                 },
             )
+            if item.tier == 0:
+                _enqueue_job(conn, action_id, run_id, user_id, item.action_type, item.payload)
             _audit(
                 conn,
                 user_id,
@@ -315,7 +341,23 @@ def get_run(run_id: UUID, request: Request) -> dict[str, Any]:
             .mappings()
             .all()
         )
-    return {"run": dict(row), "actions": [dict(item) for item in actions]}
+        jobs = (
+            conn.execute(
+                text(
+                    "select id, action_id, action_type, status, attempts, max_attempts, "
+                    "lease_owner, lease_expires_at, last_error, result, updated_at "
+                    "from agent_jobs where run_id = :r and user_id = :u order by created_at"
+                ),
+                {"r": run_id, "u": user_id},
+            )
+            .mappings()
+            .all()
+        )
+    return {
+        "run": dict(row),
+        "actions": [dict(item) for item in actions],
+        "jobs": [dict(item) for item in jobs],
+    }
 
 
 @router.post("/actions/{action_id}/decision", response_model=ActionOut)
@@ -324,7 +366,7 @@ def decide_action(action_id: UUID, body: DecisionIn, request: Request) -> Action
     with request.app.state.engine.begin() as conn:
         row = conn.execute(
             text(
-                "select id, run_id, tier, status, action_type from proposed_actions "
+                "select id, run_id, tier, status, action_type, payload from proposed_actions "
                 "where id = :id and user_id = :u for update"
             ),
             {"id": action_id, "u": user_id},
@@ -342,6 +384,15 @@ def decide_action(action_id: UUID, body: DecisionIn, request: Request) -> Action
             ),
             {"status": status, "id": action_id},
         )
+        if status == "approved":
+            _enqueue_job(
+                conn,
+                action_id,
+                row.run_id,
+                user_id,
+                row.action_type,
+                dict(row.payload or {}),
+            )
         _audit(
             conn,
             user_id,

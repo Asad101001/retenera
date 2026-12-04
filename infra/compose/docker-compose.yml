@@ -163,6 +163,21 @@ services:
       timeout: 4s
       retries: 20
 
+  worker-agent:
+    <<: *app
+    command: ["python", "-m", "recall_agent"]
+    environment: *app-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9100/metrics', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
   ml:
     build:
       context: ../..

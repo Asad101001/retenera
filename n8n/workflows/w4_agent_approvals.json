@@ -1,0 +1,75 @@
+{
+  "name": "W4 - Agent Tier 1 Approvals",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "w4-cron",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{$env.RECALL_API_URL || 'http://api:8000'}}/agent/approvals",
+        "options": {}
+      },
+      "id": "w4-fetch-approvals",
+      "name": "Fetch Pending Approvals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{$json.length || 0}}",
+              "operation": "larger",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "w4-has-pending",
+      "name": "Has Pending Actions",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
+        "text": "=Recall Agent Approval Needed: {{$json.action_type}} (action_id={{$json.id}}). Approve via POST /agent/actions/{{$json.id}}/decision"
+      },
+      "id": "w4-notify",
+      "name": "Notify Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [960, 220]
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [[{"node": "Fetch Pending Approvals", "type": "main", "index": 0}]]
+    },
+    "Fetch Pending Approvals": {
+      "main": [[{"node": "Has Pending Actions", "type": "main", "index": 0}]]
+    },
+    "Has Pending Actions": {
+      "main": [[{"node": "Notify Telegram", "type": "main", "index": 0}], []]
+    }
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"}
+}

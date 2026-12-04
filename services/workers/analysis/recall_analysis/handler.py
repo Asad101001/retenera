@@ -6,7 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import Connection, text
 
-from recall_analysis.extractor import extract_with_llm
+from recall_analysis.extractor import extract_with_llm, has_prerequisite_cue
 from recall_core.events import (
     DocumentEmbedded,
     DocumentKnowledgeExtracted,
@@ -34,15 +34,16 @@ class AnalysisHandler:
             log.warning("no_chunks_for_analysis", document_id=str(payload.document_id))
             return
 
-        concept_ids: list[UUID] = []
+        concept_chunks: list[tuple[UUID, UUID, bool]] = []
         question_count = 0
 
-        for row in rows[:10]:
+        for row in rows:
             extracted = extract_with_llm(
                 row.text,
                 self.gateway,
                 document_id=str(payload.document_id),
             )
+            prereq_cue = has_prerequisite_cue(row.text)
             for item in extracted:
                 cid = conn.execute(
                     text(
@@ -60,7 +61,7 @@ class AnalysisHandler:
                         "chunk_id": row.id,
                     },
                 ).scalar_one()
-                concept_ids.append(cid)
+                concept_chunks.append((cid, row.id, prereq_cue))
                 conn.execute(
                     text(
                         "insert into questions "
@@ -78,26 +79,39 @@ class AnalysisHandler:
                 )
                 question_count += 1
 
-        # Link consecutive concepts from the same document with 'related' edges
-        for prev_id, next_id in zip(concept_ids, concept_ids[1:], strict=False):
+        # Link consecutive concepts with evidence chunk and confidence.
+        for (prev_id, chunk_id, _), (next_id, _, next_prereq) in zip(
+            concept_chunks, concept_chunks[1:], strict=False
+        ):
             if prev_id == next_id:
                 continue
+            relation = "prerequisite" if next_prereq else "related"
+            confidence = 0.75 if next_prereq else 0.55
             conn.execute(
                 text(
                     "insert into concept_edges "
-                    "(user_id, from_concept_id, to_concept_id, relation) "
-                    "values (:u, :a, :b, 'related') "
+                    "(user_id, from_concept_id, to_concept_id, relation, "
+                    "evidence_chunk_id, confidence) "
+                    "values (:u, :a, :b, :rel, :chunk_id, :conf) "
                     "on conflict (from_concept_id, to_concept_id, relation) do nothing"
                 ),
-                {"u": event.user_id, "a": prev_id, "b": next_id},
+                {
+                    "u": event.user_id,
+                    "a": prev_id,
+                    "b": next_id,
+                    "rel": relation,
+                    "chunk_id": chunk_id,
+                    "conf": confidence,
+                },
             )
 
+        unique_concepts = len({cid for cid, _, _ in concept_chunks})
         enqueue(
             conn,
             make_event(
                 DocumentKnowledgeExtracted(
                     document_id=payload.document_id,
-                    concept_count=len(set(concept_ids)),
+                    concept_count=unique_concepts,
                     question_count=question_count,
                 ),
                 user_id=event.user_id,
@@ -106,6 +120,6 @@ class AnalysisHandler:
         log.info(
             "knowledge_extracted",
             document_id=str(payload.document_id),
-            concepts=len(set(concept_ids)),
+            concepts=unique_concepts,
             questions=question_count,
         )
