@@ -1,0 +1,324 @@
+"""Phase 6 agent API.
+
+Candidate generation is deterministic and closed-world: the planner can only
+persist actions returned by the rules below. This module intentionally does not
+execute external side effects; Tier 1 actions are approval-gated.
+"""
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from typing import Any, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+
+router = APIRouter(prefix="/agent", tags=["agent"])
+
+ActionType = Literal[
+    "review_concept",
+    "generate_quiz",
+    "schedule_session",
+    "request_material",
+]
+
+
+class RunIn(BaseModel):
+    mode: Literal["proactive", "conversational"] = "proactive"
+    request: str = Field(default="", max_length=2000)
+    available_minutes: int = Field(default=30, ge=5, le=240)
+    idempotency_key: str = Field(min_length=8, max_length=128)
+
+
+class CandidateOut(BaseModel):
+    candidate_key: str
+    action_type: ActionType
+    payload: dict[str, Any]
+    tier: int
+    priority: float
+    reason: str
+
+
+class RunOut(BaseModel):
+    run_id: UUID
+    status: str
+    candidates: list[CandidateOut]
+    duplicate: bool = False
+
+
+class DecisionIn(BaseModel):
+    decision: Literal["approve", "reject"]
+
+
+class ActionOut(BaseModel):
+    action_id: UUID
+    status: str
+    tier: int
+
+
+def _priority(urgency: float, mastery: float, weight: float = 1.0) -> float:
+    return round(max(0.0, urgency) * (1.0 - min(1.0, max(0.0, mastery))) * weight, 6)
+
+
+def generate_candidates(conn: Any, user_id: UUID, now: datetime) -> list[CandidateOut]:
+    """Generate a bounded set of typed candidates using database facts only."""
+    candidates: list[CandidateOut] = []
+    weak = conn.execute(
+        text(
+            "select c.id, c.name, coalesce(ls.mastery, 0) as mastery, "
+            "coalesce(ls.attempt_count, 0) as attempts "
+            "from concepts c left join learner_state ls "
+            "on ls.user_id = c.user_id and ls.concept_id = c.id "
+            "where c.user_id = :u order by coalesce(ls.mastery, 0), c.name limit 50"
+        ),
+        {"u": user_id},
+    ).all()
+    for row in weak:
+        mastery = float(row.mastery)
+        if mastery < 0.65 and int(row.attempts) > 0:
+            candidates.append(
+                CandidateOut(
+                    candidate_key=f"review:{row.id}",
+                    action_type="review_concept",
+                    payload={"concept_id": str(row.id), "concept_name": row.name},
+                    tier=0,
+                    priority=_priority(1.0, mastery, 1.2),
+                    reason="Observed mastery is below the review threshold.",
+                )
+            )
+
+    due = conn.execute(
+        text(
+            "select q.concept_id, c.name, count(*) as due_count "
+            "from question_schedule s join questions q on q.id = s.question_id "
+            "join concepts c on c.id = q.concept_id "
+            "where s.user_id = :u and s.due_at <= :now "
+            "group by q.concept_id, c.name order by due_count desc limit 20"
+        ),
+        {"u": user_id, "now": now},
+    ).all()
+    for row in due:
+        candidates.append(
+            CandidateOut(
+                candidate_key=f"session:{row.concept_id}",
+                action_type="schedule_session",
+                payload={"concept_id": str(row.concept_id), "concept_name": row.name,
+                         "due_questions": int(row.due_count)},
+                tier=1,
+                priority=_priority(1.0, 0.25, min(2.0, 1.0 + int(row.due_count) / 10)),
+                reason="Reviews are due and need a place in the study plan.",
+            )
+        )
+
+    missing = conn.execute(
+        text(
+            "select c.id, c.name from concepts c where c.user_id = :u and not exists "
+            "(select 1 from questions q where q.user_id = c.user_id and q.concept_id = c.id) "
+            "order by c.created_at limit 20"
+        ),
+        {"u": user_id},
+    ).all()
+    for row in missing:
+        candidates.append(
+            CandidateOut(
+                candidate_key=f"quiz:{row.id}",
+                action_type="generate_quiz",
+                payload={"concept_id": str(row.id), "concept_name": row.name},
+                tier=0,
+                priority=0.5,
+                reason="This concept has no grounded review questions yet.",
+            )
+        )
+
+    candidates.sort(key=lambda item: (-item.priority, item.candidate_key))
+    return candidates[:8]
+
+
+def _audit(
+    conn: Any, user_id: UUID, run_id: UUID, action_id: UUID | None,
+    actor: str, action: str, detail: dict[str, Any],
+) -> None:
+    conn.execute(
+        text(
+            "insert into audit_log (user_id, run_id, action_id, actor, action, detail) "
+            "values (:u, :r, :a, :actor, :action, cast(:detail as jsonb))"
+        ),
+        {"u": user_id, "r": run_id, "a": action_id, "actor": actor,
+         "action": action, "detail": json.dumps(detail)},
+    )
+
+
+@router.post("/runs", response_model=RunOut, status_code=202)
+def create_run(body: RunIn, request: Request) -> RunOut:
+    cfg = request.app.state.settings
+    user_id = cfg.default_user_id
+    now = request.app.state.clock()
+    with request.app.state.engine.begin() as conn:
+        existing = conn.execute(
+            text("select id, status, plan from agent_runs where user_id = :u and idempotency_key = :k"),
+            {"u": user_id, "k": body.idempotency_key},
+        ).one_or_none()
+        if existing is not None:
+            return RunOut(
+                run_id=existing.id, status=existing.status,
+                candidates=[CandidateOut.model_validate(item) for item in (existing.plan or [])],
+                duplicate=True,
+            )
+
+        run_id = uuid4()
+        observation = conn.execute(
+            text(
+                "select (select count(*) from question_schedule where user_id = :u "
+                "and due_at <= :now) as due, "
+                "(select count(*) from concepts where user_id = :u) as concepts, "
+                "(select count(*) from proposed_actions where user_id = :u "
+                "and status = 'proposed' and tier = 1) as pending_approvals"
+            ),
+            {"u": user_id, "now": now},
+        ).one()
+        all_candidates = generate_candidates(conn, user_id, now)
+        selected = all_candidates[: min(5, max(1, body.available_minutes // 10))]
+        status = "awaiting_approval" if any(item.tier == 1 for item in selected) else "planned"
+        conn.execute(
+            text(
+                "insert into agent_runs (id, user_id, mode, status, input, observation, plan, "
+                "rationale, idempotency_key) values (:id, :u, :mode, :status, "
+                "cast(:input as jsonb), cast(:observation as jsonb), cast(:plan as jsonb), "
+                ":rationale, :key)"
+            ),
+            {
+                "id": run_id, "u": user_id, "mode": body.mode, "status": status,
+                "input": json.dumps(body.model_dump()),
+                "observation": json.dumps({
+                    "due": int(observation.due), "concepts": int(observation.concepts),
+                    "pending_approvals": int(observation.pending_approvals),
+                    "observed_at": now.isoformat(),
+                }),
+                "plan": json.dumps([item.model_dump() for item in selected]),
+                "rationale": "Selected from deterministic, ownership-scoped candidates.",
+                "key": body.idempotency_key,
+            },
+        )
+        conn.execute(
+            text(
+                "insert into agent_steps (run_id, step_no, node, status, input, output) "
+                "values (:r, 1, 'observe', 'completed', cast(:input as jsonb), '{}'::jsonb), "
+                "(:r, 2, 'generate_candidates', 'completed', '{}'::jsonb, cast(:output as jsonb)), "
+                "(:r, 3, 'plan', 'completed', '{}'::jsonb, cast(:plan as jsonb))"
+            ),
+            {
+                "r": run_id, "input": json.dumps(body.model_dump()),
+                "output": json.dumps({"candidate_count": len(all_candidates)}),
+                "plan": json.dumps([item.model_dump() for item in selected]),
+            },
+        )
+        for item in selected:
+            action_id = uuid4()
+            idem = hashlib.sha256(f"{run_id}:{item.candidate_key}".encode()).hexdigest()
+            conn.execute(
+                text(
+                    "insert into proposed_actions (id, run_id, user_id, candidate_key, "
+                    "action_type, payload, tier, priority, status, idempotency_key) "
+                    "values (:id, :run, :u, :key, :type, cast(:payload as jsonb), "
+                    ":tier, :priority, :status, :idem)"
+                ),
+                {
+                    "id": action_id, "run": run_id, "u": user_id,
+                    "key": item.candidate_key, "type": item.action_type,
+                    "payload": json.dumps(item.payload), "tier": item.tier,
+                    "priority": item.priority,
+                    "status": "approved" if item.tier == 0 else "proposed",
+                    "idem": idem,
+                },
+            )
+            _audit(
+                conn, user_id, run_id, action_id, "agent", "candidate_created",
+                {"candidate_key": item.candidate_key, "tier": item.tier,
+                 "priority": item.priority},
+            )
+    return RunOut(run_id=run_id, status=status, candidates=selected)
+
+
+@router.get("/runs/{run_id}")
+def get_run(run_id: UUID, request: Request) -> dict[str, Any]:
+    user_id = request.app.state.settings.default_user_id
+    with request.app.state.engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "select id, mode, status, input, observation, plan, rationale, error, "
+                "started_at, finished_at from agent_runs where id = :id and user_id = :u"
+            ),
+            {"id": run_id, "u": user_id},
+        ).mappings().one_or_none()
+        if row is None:
+            raise HTTPException(404, "agent run not found")
+        actions = conn.execute(
+            text(
+                "select id, action_type, payload, tier, priority, status, decision_at, "
+                "executed_at from proposed_actions where run_id = :r and user_id = :u "
+                "order by priority desc, created_at"
+            ),
+            {"r": run_id, "u": user_id},
+        ).mappings().all()
+    return {"run": dict(row), "actions": [dict(item) for item in actions]}
+
+
+@router.post("/actions/{action_id}/decision", response_model=ActionOut)
+def decide_action(action_id: UUID, body: DecisionIn, request: Request) -> ActionOut:
+    user_id = request.app.state.settings.default_user_id
+    with request.app.state.engine.begin() as conn:
+        row = conn.execute(
+            text(
+                "select id, run_id, tier, status, action_type from proposed_actions "
+                "where id = :id and user_id = :u for update"
+            ),
+            {"id": action_id, "u": user_id},
+        ).one_or_none()
+        if row is None:
+            raise HTTPException(404, "proposed action not found")
+        if row.tier != 1:
+            raise HTTPException(409, "only Tier 1 actions require a human decision")
+        if row.status != "proposed":
+            raise HTTPException(409, f"action is already {row.status}")
+        status = "approved" if body.decision == "approve" else "rejected"
+        conn.execute(
+            text("update proposed_actions set status = :status, decision_at = now() where id = :id"),
+            {"status": status, "id": action_id},
+        )
+        _audit(
+            conn, user_id, row.run_id, action_id, "user", f"action_{body.decision}d",
+            {"action_type": row.action_type},
+        )
+        remaining = conn.execute(
+            text(
+                "select count(*) from proposed_actions where run_id = :r and tier = 1 "
+                "and status = 'proposed'"
+            ),
+            {"r": row.run_id},
+        ).scalar_one()
+        if int(remaining) == 0:
+            conn.execute(
+                text(
+                    "update agent_runs set status = 'planned' "
+                    "where id = :r and status = 'awaiting_approval'"
+                ),
+                {"r": row.run_id},
+            )
+    return ActionOut(action_id=action_id, status=status, tier=int(row.tier))
+
+
+@router.get("/approvals")
+def pending_approvals(request: Request) -> list[dict[str, Any]]:
+    user_id = request.app.state.settings.default_user_id
+    with request.app.state.engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "select id, run_id, action_type, payload, priority, created_at "
+                "from proposed_actions where user_id = :u and tier = 1 and status = 'proposed' "
+                "order by priority desc, created_at"
+            ),
+            {"u": user_id},
+        ).mappings().all()
+    return [dict(row) for row in rows]
