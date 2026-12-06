@@ -1,150 +1,70 @@
-# Recall
+# Retenera
 
-> **Autonomous study engine** that transforms lecture PDFs, notes, and articles into searchable evidence and concept graphs, measures actual knowledge retention, and proactively bridges the gap through grounded quizzes, spaced repetition, and supervised planning.
+> **Turn material into mastery.**  
+> An autonomous, event-driven study engine that transforms lecture PDFs and notes into searchable evidence, concept graphs, spaced-repetition reviews, and bounded agentic study plans.
+
+*(Internal Python packages retain the `recall_*` namespace while the public product and repository identity are **Retenera**.)*
 
 ---
 
 ## Overview
 
-Collecting knowledge is not the same as retaining it. **Recall** is designed to attack the gap between ingestion and retention through a disciplined, event-driven architecture combining distributed systems, agentic AI, and robust systems design.
+Collecting knowledge is not the same as retaining it. **Retenera** bridges ingestion and retention through a disciplined, event-driven architecture:
 
-### Core Principles
-
-1. **LLM Last**: Deterministic code handles extraction, chunking, rules, scoring, and scheduling. The LLM only authors content, resolves borderline ambiguities, and selects among pre-scored options.
-2. **Degrade, Do Not Die**: Search, ingestion, scheduling, and tracking work even with zero LLM access. LLM tasks are deferred and retried.
-3. **Closed Action Space**: The agent cannot invent arbitrary actions—it only selects from typed schemas and deterministic candidates.
-4. **Events as Source of Truth**: State transitions and outbox events are transactional; derived views can be rebuilt by replaying events.
-5. **Evidence & Confidence on Every Inferred Fact**: Every concept link, quiz question, and agent action maintains provenance chunk IDs and confidence scores.
-6. **Measure Everything**: Metrics, distributed traces, and automated evals govern all changes and CI gates.
+1. **LLM Last**: Deterministic code handles extraction, chunking, hybrid retrieval, SM-2 scheduling, and candidate generation. LLMs only assist with concept/quiz authoring and gracefully fall back when unavailable.
+2. **Degrade, Do Not Die**: Search, ingestion, scheduling, and tracking work with zero LLM access; retrieval falls back to Postgres full-text search if the ML service is unreachable.
+3. **Closed Action Space**: The agent only proposes and executes typed actions (`review_concept`, `generate_quiz`, `schedule_session`, `request_material`) with Tier 0 (pre-authorized) and Tier 1 (human approval) gating.
+4. **Events as Source of Truth**: State transitions and outbox events share an ACID transaction; Redis Streams consumer groups provide at-least-once delivery with `processed_events` idempotency and dead-letter replay.
+5. **Single-User Scope (Current)**: Queries and jobs currently scope by a configured `DEFAULT_USER_ID` (no multi-user authentication layer yet). Webhook ingestion fails closed unless `N8N_HMAC_SECRET` is configured.
 
 ---
 
-## Monorepo Layout
-
-```text
-recall/
-├── services/
-│   ├── api/                 # FastAPI gateway, minimal UI (Jinja2 + HTMX), upload & tick endpoints
-│   ├── relay/               # Transactional outbox relay to Redis Streams
-│   ├── ml/                  # Dedicated embedding, reranking, and NLI entailment service (CPU)
-│   └── workers/
-│       ├── ingest/          # PDF text extraction and chunking pipeline
-│       ├── analysis/        # Concept extraction, knowledge graph, question generation
-│       └── agent/           # LangGraph-based proactive & conversational study agent
-├── libs/
-│   └── recall_core/         # Core shared library
-│       ├── events/          # Event schemas, correlation IDs & versioning
-│       ├── outbox/          # Transactional outbox pattern implementation
-│       ├── streams/         # Redis Streams consumer groups & ack handling
-│       ├── retry/           # Exponential backoff with jitter & DLQ routing
-│       ├── breaker/         # Circuit breaker state management
-│       ├── ratelimit/       # Token bucket rate limiting (Redis-backed)
-│       ├── llm/             # Provider-agnostic gateway (Groq, Gemini fallback)
-│       ├── logging/         # Structured JSON logging (structlog)
-│       └── tracing/         # OpenTelemetry trace correlation & propagation
-├── db/
-│   └── migrations/          # Alembic database migrations (PostgreSQL + pgvector)
-├── n8n/
-│   └── workflows/           # Orchestration workflows (ticks, digests, Telegram bot alerts/approvals)
-├── infra/
-│   ├── compose/             # Docker Compose configurations (core, obs, chaos profiles)
-│   ├── docker/              # Shared service Dockerfile
-│   ├── postgres/            # Postgres initialization SQL (creates n8n database)
-│   ├── traefik/             # Reverse proxy and gateway
-│   ├── prometheus/          # Metrics collection
-│   ├── grafana/             # Dashboards and visualization
-│   ├── jaeger/              # Distributed tracing backend
-│   └── toxiproxy/           # Fault injection and chaos testing
-├── tests/
-│   ├── unit/                # Unit tests: chunking, scoring, SM-2, candidate rules
-│   ├── integration/         # Integration tests: compose pipeline on fixture PDFs
-│   ├── invariants/          # Invariant checks: state transitions, idempotency, deduplication
-│   └── fixtures/            # Test PDFs and sample study materials
-├── evals/
-│   ├── golden_set/          # Labelled question benchmarks, retrieval & grounding tests
-│   └── agent_scenarios/     # Agent reliability, action selection, and policy evaluations
-├── scripts/
-│   ├── drills/              # Operational drills and failure-recovery scenarios
-│   ├── chaos/               # Chaos engineering scripts
-│   └── load/                # Locust load testing suite
-├── docs/
-│   ├── adr/                 # Architectural Decision Records
-│   ├── drills/              # Recorded drill observations and explanations
-│   ├── runbook/             # Incident runbooks and maintenance guides
-│   └── architecture/        # In-depth architectural designs and build plans
-└── .github/
-    └── workflows/           # CI/CD pipelines (lint, unit tests, integration, evals, security)
-```
-
----
-
-## Tech Stack & Architecture
+## Architecture & Tech Stack
 
 | Component | Technology | Role |
 | :--- | :--- | :--- |
-| **Language & Runtime** | Python 3.12 | Monorepo implementation across services and workers |
-| **Primary Database** | PostgreSQL 16 + pgvector | Persistent state, outbox, HNSW vector search, concept graph |
-| **Message Broker** | Redis 7 (Streams) | At-least-once event delivery, consumer groups, delayed retry queues |
-| **Object Storage** | MinIO | S3-compatible raw document and file storage |
-| **Gateway & Ingress** | Traefik / FastAPI | Routing, rate limiting, HMAC-authenticated endpoints |
-| **ML & Embeddings** | Hugging Face (`bge-small-en-v1.5`, Cross-Encoders) | Local CPU embeddings (384-dim), reciprocal rank reranking, NLI checks |
-| **Agent Orchestration** | LangGraph | State machine with PostgreSQL checkpoints, scoped candidate rules |
-| **External Scheduler & Edge** | n8n | Date-keyed idempotent cron triggers, Telegram notifications & approvals |
-| **Observability** | OpenTelemetry, Prometheus, Grafana, Jaeger, structlog | End-to-end trace correlation IDs, metrics, structured JSON logs |
-| **Chaos & Resilience** | Toxiproxy, Locust | Network latency/fault injection, load testing, circuit breakers |
+| **Runtime** | Python 3.12 | Monorepo across API, relay, ML service, and 4 workers |
+| **Database & Vector** | PostgreSQL 16 + pgvector | ACID state, transactional outbox, HNSW vectors, FTS, concept graph, `agent_jobs` |
+| **Message Broker** | Redis 8 (Streams) | Consumer groups, `XAUTOCLAIM` recovery, DLQ streams, LLM deferral queue |
+| **Object Storage** | MinIO | S3-compatible PDF and extracted text storage |
+| **Gateway & Ingress** | Traefik v3 + FastAPI | Reverse proxy, OpenAPI, HTMX UI, fail-closed HMAC webhooks |
+| **ML Service** | `sentence-transformers` (CPU) | `BAAI/bge-small-en-v1.5` (384-dim), `ms-marco-MiniLM-L-6-v2` reranker, `nli-MiniLM2-L6-H768` |
+| **Agent Execution** | Custom PostgreSQL Job Queue | `FOR UPDATE SKIP LOCKED`, lease recovery, heartbeat renewal, exponential backoff, `strategy_stats` bandit weighting |
+| **Edge & Automation** | n8n (`w1`–`w7`) | Scheduled ticks, Telegram digests, capture webhooks, Tier 1 approval callbacks |
+| **Observability** | OpenTelemetry, Prometheus, Grafana, Jaeger | Correlation IDs, SLO alert rules, dashboards, distributed traces |
+| **Hardening (`hardening` profile)** | PgBouncer, Toxiproxy, Locust, `pg_dump` | Transaction pooling, fault injection, load tests, DR verification |
 
 ---
 
-## Build Plan
+## Implemented Phases (0–8)
 
-- **Phase 0: Foundations** – Repo scaffolding, compose core, Alembic, structured logging, CI
-- **Phase 1: Walking Skeleton** – Document ingestion, MinIO storage, outbox relay, Redis Streams, status API
-- **Phase 2: Ingestion & ML Service** – Core pipeline track, chunking, local embeddings, retry/DLQ mechanics
-- **Phase 3: Retrieval (RAG)** – Hybrid search (BM25 + pgvector HNSW), cross-encoder rerank, citation entailment, golden set evals
-- **Phase 4: Knowledge Layer & LLM Gateway** – Concept graph, question generation, multi-provider gateway (Groq/Gemini fallback)
-- **Phase 5: Learner Model & Ticks** – SM-2 spaced repetition scheduler, mastery calculations, n8n tick jobs
-- **Phase 6: Agent** – Scoped candidate generation, LangGraph execution loop, policy tiers (human-in-the-loop approvals)
-- **Phase 7: Edge Orchestration** – Daily study digests, Telegram bot integration, capture feeds
-- **Phase 8: Hardening** – Observability dashboards, Toxiproxy drills, connection pooling, Locust benchmarks
+- **Phase 0–1**: Foundations, Compose core, Alembic, transactional outbox relay, Redis Streams consumer, PyMuPDF ingest worker.
+- **Phase 2**: Dedicated CPU ML service (`/embed`, `/rerank`, `/entail`), sentence-aware chunking, retry with exponential backoff, DLQ + `scripts/replay_dlq.py`.
+- **Phase 3**: Hybrid search (pgvector HNSW + OR-relaxed Postgres FTS), Reciprocal Rank Fusion, cross-encoder reranking, declarative NLI grounding check & abstention, lexical fallback, CI eval gate.
+- **Phase 4**: Concept graph (`concepts`, `concept_edges` with evidence & confidence, `questions`), `worker-analysis`, circuit breaker, token bucket, Groq→Gemini LLM gateway.
+- **Phase 5**: SM-2 spaced repetition, `attempts`, `learner_state`, `question_schedule`, `worker-learner`, `/review` UI, idempotent `/ticks/*`.
+- **Phase 6**: Typed agent planner (`POST /agent/runs`), Tier 0/1 approval gates, `worker-agent` (`agent_jobs` with `FOR UPDATE SKIP LOCKED`, heartbeats, retry backoff, persistent `study_sessions` & `material_requests`, idempotent grounded quiz generation, bandit `strategy_stats` weighting).
+- **Phase 7**: Edge layer (`/edge/digest`, `/edge/capture`, fail-closed HMAC `/edge/webhooks/n8n`), n8n workflows `w4`–`w7`.
+- **Phase 8**: PgBouncer & Toxiproxy (`hardening` profile), Prometheus SLO alerts, Locust load test, `scripts/backup_restore.sh`, DR runbook.
 
 ---
 
-## Quickstart (Phase 0 & Phase 1)
+## Quickstart
 
-### 1. Local Development & Quality Checks
+```bash
+cp .env.example .env
+# Set INTERNAL_API_TOKEN, N8N_ENCRYPTION_KEY, N8N_HMAC_SECRET (and optional GROQ_API_KEY / GEMINI_API_KEY)
+docker compose --env-file .env -f infra/compose/docker-compose.yml up -d --build --wait
+```
+
+Verify locally without Docker:
 
 ```bash
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements-dev.txt
-python scripts/make_fixtures.py
-ruff check .
-ruff format --check .
-mypy
+ruff check . && ruff format --check . && mypy
 pytest tests/unit
+python scripts/eval_retrieval.py
 ```
 
-### 2. Full Stack with Docker Compose
-
-```bash
-cp .env.example .env
-# Core stack (Postgres + pgvector, Redis, MinIO, Migrate, API, Relay, Worker-Ingest, n8n, Traefik)
-docker compose --env-file .env -f infra/compose/docker-compose.yml up -d --build --wait
-
-# Optional: include Prometheus, Grafana, and Jaeger tracing
-OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 \
-  docker compose --env-file .env -f infra/compose/docker-compose.yml --profile obs up -d --build --wait
-
-# Run end-to-end smoke checks against Traefik gateway
-python scripts/smoke.py
-```
-
-- **Minimal UI / Gateway**: `http://localhost:8080/`
-- **OpenAPI Docs**: `http://localhost:8080/docs`
-- **n8n Workflows**: `http://localhost:5678` (see [n8n/README.md](n8n/README.md) for W1 setup)
-- **Grafana / Prometheus / Jaeger (`obs` profile)**: `http://localhost:3000`, `http://localhost:9090`, `http://localhost:16686`
-
----
-
-## Documentation
-
-Full architectural specifications and decision rationale can be found in [docs/architecture/Recall Final Architecture and Build Plan.md](docs/architecture/Recall%20Final%20Architecture%20and%20Build%20Plan.md).
+See [Phase 8 Hardening & DR Runbook](docs/runbook/phase-8-hardening-and-disaster-recovery.md) for chaos, load testing, and backup/restore procedures.

@@ -109,7 +109,7 @@ def create_app(
         if engine is None:
             app.state.engine.dispose()
 
-    app = FastAPI(title="Recall API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Retenera API", version="0.2.0", lifespan=lifespan)
     app.state.settings = cfg
     app.state.clock = utc_now
     app.include_router(learning_router)

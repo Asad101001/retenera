@@ -22,7 +22,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(title="Recall ML Service", lifespan=lifespan)
+app = FastAPI(title="Retenera ML Service", lifespan=lifespan)
 
 
 class EmbedRequest(BaseModel):
