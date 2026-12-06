@@ -62,9 +62,33 @@ def _priority(urgency: float, mastery: float, weight: float = 1.0) -> float:
     return round(max(0.0, urgency) * (1.0 - min(1.0, max(0.0, mastery))) * weight, 6)
 
 
-def generate_candidates(conn: Any, user_id: UUID, now: datetime) -> list[CandidateOut]:
+def _strategy_weights(conn: Any, user_id: UUID) -> dict[str, float]:
+    rows = conn.execute(
+        text("select strategy, trials, successes from strategy_stats where user_id = :u"),
+        {"u": user_id},
+    ).all()
+    weights: dict[str, float] = {}
+    for r in rows:
+        # Bayesian smoothed success rate mapped to [0.8, 1.2] multiplier.
+        rate = (int(r.successes) + 1.0) / (int(r.trials) + 2.0)
+        weights[str(r.strategy)] = 0.8 + 0.4 * rate
+    return weights
+
+
+def generate_candidates(
+    conn: Any,
+    user_id: UUID,
+    now: datetime,
+    *,
+    request_text: str = "",
+    mode: str = "proactive",
+) -> list[CandidateOut]:
     """Generate a bounded set of typed candidates using database facts only."""
     candidates: list[CandidateOut] = []
+    req_terms = {t.lower() for t in request_text.split() if len(t) >= 3}
+    matched_request = False
+    strat_weights = _strategy_weights(conn, user_id)
+
     weak = conn.execute(
         text(
             "select c.id, c.name, coalesce(ls.mastery, 0) as mastery, "
@@ -78,13 +102,18 @@ def generate_candidates(conn: Any, user_id: UUID, now: datetime) -> list[Candida
     for row in weak:
         mastery = float(row.mastery)
         if mastery < 0.65 and int(row.attempts) > 0:
+            name_l = str(row.name).lower()
+            boost = 0.5 if req_terms and any(t in name_l for t in req_terms) else 0.0
+            if boost > 0:
+                matched_request = True
+            w = strat_weights.get("review_concept", 1.0)
             candidates.append(
                 CandidateOut(
                     candidate_key=f"review:{row.id}",
                     action_type="review_concept",
                     payload={"concept_id": str(row.id), "concept_name": row.name},
                     tier=0,
-                    priority=_priority(1.0, mastery, 1.2),
+                    priority=round(_priority(1.0, mastery, 1.2 * w) + boost, 6),
                     reason="Observed mastery is below the review threshold.",
                 )
             )
@@ -101,6 +130,11 @@ def generate_candidates(conn: Any, user_id: UUID, now: datetime) -> list[Candida
         {"u": user_id, "now": now},
     ).all()
     for row in due:
+        name_l = str(row.name).lower()
+        boost = 0.5 if req_terms and any(t in name_l for t in req_terms) else 0.0
+        if boost > 0:
+            matched_request = True
+        w = strat_weights.get("schedule_session", 1.0)
         candidates.append(
             CandidateOut(
                 candidate_key=f"session:{row.concept_id}",
@@ -111,7 +145,10 @@ def generate_candidates(conn: Any, user_id: UUID, now: datetime) -> list[Candida
                     "due_questions": int(row.due_count),
                 },
                 tier=1,
-                priority=_priority(1.0, 0.25, min(2.0, 1.0 + int(row.due_count) / 10)),
+                priority=round(
+                    _priority(1.0, 0.25, min(2.0, 1.0 + int(row.due_count) / 10) * w) + boost,
+                    6,
+                ),
                 reason="Reviews are due and need a place in the study plan.",
             )
         )
@@ -125,14 +162,36 @@ def generate_candidates(conn: Any, user_id: UUID, now: datetime) -> list[Candida
         {"u": user_id},
     ).all()
     for row in missing:
+        name_l = str(row.name).lower()
+        boost = 0.5 if req_terms and any(t in name_l for t in req_terms) else 0.0
+        if boost > 0:
+            matched_request = True
+        w = strat_weights.get("generate_quiz", 1.0)
         candidates.append(
             CandidateOut(
                 candidate_key=f"quiz:{row.id}",
                 action_type="generate_quiz",
                 payload={"concept_id": str(row.id), "concept_name": row.name},
                 tier=0,
-                priority=0.5,
+                priority=round(0.5 * w + boost, 6),
                 reason="This concept has no grounded review questions yet.",
+            )
+        )
+
+    if mode == "conversational" and req_terms and not matched_request:
+        topic = request_text.strip()[:120]
+        key_hash = hashlib.sha256(topic.lower().encode()).hexdigest()[:12]
+        candidates.append(
+            CandidateOut(
+                candidate_key=f"material:{key_hash}",
+                action_type="request_material",
+                payload={
+                    "topic": topic,
+                    "reason": "No matching concepts found for conversational study request.",
+                },
+                tier=0,
+                priority=0.85,
+                reason="Requested topic is not yet covered in your knowledge base.",
             )
         )
 
@@ -231,7 +290,13 @@ def create_run(body: RunIn, request: Request) -> RunOut:
             ),
             {"u": user_id, "now": now},
         ).one()
-        all_candidates = generate_candidates(conn, user_id, now)
+        all_candidates = generate_candidates(
+            conn,
+            user_id,
+            now,
+            request_text=body.request,
+            mode=body.mode,
+        )
         selected = all_candidates[: min(5, max(1, body.available_minutes // 10))]
         status = "awaiting_approval" if any(item.tier == 1 for item in selected) else "planned"
         conn.execute(
@@ -430,6 +495,44 @@ def pending_approvals(request: Request) -> list[dict[str, Any]]:
                     "select id, run_id, action_type, payload, priority, created_at "
                     "from proposed_actions where user_id = :u and tier = 1 and status = 'proposed' "
                     "order by priority desc, created_at"
+                ),
+                {"u": user_id},
+            )
+            .mappings()
+            .all()
+        )
+    return [dict(row) for row in rows]
+
+
+@router.get("/sessions")
+def list_sessions(request: Request) -> list[dict[str, Any]]:
+    user_id = request.app.state.settings.default_user_id
+    with request.app.state.engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text(
+                    "select s.id, s.concept_id, c.name as concept_name, s.due_questions, "
+                    "s.scheduled_for, s.status from study_sessions s "
+                    "join concepts c on c.id = s.concept_id "
+                    "where s.user_id = :u order by s.scheduled_for desc limit 50"
+                ),
+                {"u": user_id},
+            )
+            .mappings()
+            .all()
+        )
+    return [dict(row) for row in rows]
+
+
+@router.get("/material-requests")
+def list_material_requests(request: Request) -> list[dict[str, Any]]:
+    user_id = request.app.state.settings.default_user_id
+    with request.app.state.engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text(
+                    "select id, topic, reason, status, created_at from material_requests "
+                    "where user_id = :u order by created_at desc limit 50"
                 ),
                 {"u": user_id},
             )

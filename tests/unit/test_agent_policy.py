@@ -37,6 +37,8 @@ def _make_app_client(conn: MagicMock) -> TestClient:
 def test_generate_candidates_scopes_due_query_to_user_and_orders_deterministically() -> None:
     cid1, cid2 = uuid4(), uuid4()
     conn = MagicMock()
+    strat_res = MagicMock()
+    strat_res.all.return_value = []
     weak_res = MagicMock()
     weak_res.all.return_value = [SimpleNamespace(id=cid1, name="Outbox", mastery=0.2, attempts=2)]
     due_res = MagicMock()
@@ -45,14 +47,31 @@ def test_generate_candidates_scopes_due_query_to_user_and_orders_deterministical
     ]
     missing_res = MagicMock()
     missing_res.all.return_value = []
-    conn.execute.side_effect = [weak_res, due_res, missing_res]
+    conn.execute.side_effect = [strat_res, weak_res, due_res, missing_res]
 
     cands = generate_candidates(conn, USER_ID, datetime(2026, 12, 4, 12, 0, tzinfo=UTC))
     assert len(cands) == 2
     assert {c.tier for c in cands} == {0, 1}
-    due_sql = str(conn.execute.call_args_list[1].args[0])
+    due_sql = str(conn.execute.call_args_list[2].args[0])
     assert "q.user_id = :u" in due_sql
     assert "c.user_id = :u" in due_sql
+
+
+def test_conversational_run_proposes_request_material_when_no_concept_matches() -> None:
+    conn = MagicMock()
+    empty = MagicMock()
+    empty.all.return_value = []
+    conn.execute.side_effect = [empty, empty, empty, empty]
+    cands = generate_candidates(
+        conn,
+        USER_ID,
+        datetime(2026, 12, 4, 12, 0, tzinfo=UTC),
+        request_text="Teach me Raft consensus",
+        mode="conversational",
+    )
+    assert len(cands) == 1
+    assert cands[0].action_type == "request_material"
+    assert "Raft consensus" in cands[0].payload["topic"]
 
 
 def test_idempotency_key_with_different_payload_returns_409() -> None:

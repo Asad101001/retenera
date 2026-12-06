@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from recall_agent.executors import execute_action, sanitize_context
+from recall_agent.executors import execute_action, is_grounded, sanitize_context
 from recall_agent.worker import AgentWorker, ClaimedJob
 
 USER_ID = UUID("00000000-0000-0000-0000-000000000001")
@@ -73,3 +73,10 @@ def test_worker_retries_then_fails_when_attempts_exhausted() -> None:
     worker._mark_failed(conn, job_exhausted, "permanent error")
     exhausted_params = conn.execute.call_args_list[0].args[1]
     assert exhausted_params["st"] == "failed"
+    assert exhausted_params["backoff_s"] == 0
+
+
+def test_is_grounded_rejects_unrelated_hallucination() -> None:
+    ctx = "Transactional outbox writes events inside the same ACID database transaction."
+    assert is_grounded("Outbox stores events in the database transaction.", ctx) is True
+    assert is_grounded("Quantum entanglement teleports photons across galaxies.", ctx) is False

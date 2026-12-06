@@ -1,4 +1,4 @@
-"""Durable Phase 6B agent job worker with FOR UPDATE SKIP LOCKED and lease recovery."""
+"""Durable Phase 6B agent job worker with FOR UPDATE SKIP LOCKED, backoff & lease renewal."""
 
 from __future__ import annotations
 
@@ -49,13 +49,14 @@ class AgentWorker:
         self.poll_seconds = poll_seconds
 
     def claim_next(self, conn: Connection) -> ClaimedJob | None:
-        """Claim one queued job or recover an expired running lease."""
+        """Claim one queued job (respecting backoff & attempt cap) or recover an expired lease."""
         row = (
             conn.execute(
                 text(
                     "select id from agent_jobs "
-                    "where status = 'queued' "
-                    "or (status = 'running' and lease_expires_at < now()) "
+                    "where attempts < max_attempts and run_after <= now() "
+                    "and (status = 'queued' "
+                    "or (status = 'running' and lease_expires_at < now())) "
                     "order by created_at "
                     "for update skip locked limit 1"
                 )
@@ -94,6 +95,27 @@ class AgentWorker:
             max_attempts=int(claimed["max_attempts"]),
         )
 
+    def renew_lease(self, job_id: UUID) -> None:
+        """Extend the lease for a long-running job still owned by this worker."""
+        with self.engine.begin() as conn:
+            conn.execute(
+                text(
+                    "update agent_jobs set "
+                    "lease_expires_at = now() + make_interval(secs => :lease_s), "
+                    "updated_at = now() "
+                    "where id = :id and status = 'running' and lease_owner = :owner"
+                ),
+                {"lease_s": self.lease_seconds, "id": job_id, "owner": self.worker_id},
+            )
+
+    def _run_heartbeat(self, job_id: UUID, stop: threading.Event) -> None:
+        interval = max(1.0, self.lease_seconds / 3.0)
+        while not stop.wait(interval):
+            try:
+                self.renew_lease(job_id)
+            except Exception as exc:
+                log.warning("lease_renew_failed", job_id=str(job_id), error=str(exc)[:150])
+
     def process_one(self) -> bool:
         """Claim and execute a single job. Returns True if a job was processed."""
         with self.engine.begin() as conn:
@@ -101,6 +123,13 @@ class AgentWorker:
             if job is None:
                 return False
 
+        hb_stop = threading.Event()
+        hb_thread = threading.Thread(
+            target=self._run_heartbeat,
+            args=(job.id, hb_stop),
+            daemon=True,
+        )
+        hb_thread.start()
         try:
             with self.engine.begin() as conn:
                 result = execute_action(
@@ -125,6 +154,9 @@ class AgentWorker:
             with self.engine.begin() as conn:
                 self._mark_failed(conn, job, str(exc))
             return True
+        finally:
+            hb_stop.set()
+            hb_thread.join(timeout=1.0)
 
     def _mark_completed(self, conn: Connection, job: ClaimedJob, result: dict[str, Any]) -> None:
         conn.execute(
@@ -170,13 +202,21 @@ class AgentWorker:
     def _mark_failed(self, conn: Connection, job: ClaimedJob, error: str) -> None:
         exhausted = job.attempts >= job.max_attempts
         next_status = "failed" if exhausted else "queued"
+        backoff_s = 0 if exhausted else min(300, 2**job.attempts)
         conn.execute(
             text(
                 "update agent_jobs set status = :st, last_error = :err, "
-                "lease_owner = null, lease_expires_at = null, updated_at = now() "
+                "lease_owner = null, lease_expires_at = null, "
+                "run_after = now() + make_interval(secs => :backoff_s), "
+                "updated_at = now() "
                 "where id = :id"
             ),
-            {"st": next_status, "err": error[:2000], "id": job.id},
+            {
+                "st": next_status,
+                "err": error[:2000],
+                "backoff_s": backoff_s,
+                "id": job.id,
+            },
         )
         if exhausted:
             conn.execute(
