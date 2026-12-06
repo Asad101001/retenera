@@ -61,7 +61,7 @@ def test_conversational_run_proposes_request_material_when_no_concept_matches() 
     conn = MagicMock()
     empty = MagicMock()
     empty.all.return_value = []
-    conn.execute.side_effect = [empty, empty, empty, empty]
+    conn.execute.side_effect = [empty, empty, empty, empty, empty]
     cands = generate_candidates(
         conn,
         USER_ID,
@@ -72,6 +72,23 @@ def test_conversational_run_proposes_request_material_when_no_concept_matches() 
     assert len(cands) == 1
     assert cands[0].action_type == "request_material"
     assert "Raft consensus" in cands[0].payload["topic"]
+
+
+def test_conversational_run_does_not_request_material_for_known_mastered_concept() -> None:
+    conn = MagicMock()
+    empty = MagicMock()
+    empty.all.return_value = []
+    known = MagicMock()
+    known.all.return_value = [SimpleNamespace(id=uuid4(), name="HNSW Index")]
+    conn.execute.side_effect = [empty, empty, empty, empty, known]
+    cands = generate_candidates(
+        conn,
+        USER_ID,
+        datetime(2026, 12, 4, 12, 0, tzinfo=UTC),
+        request_text="Explain HNSW indexing",
+        mode="conversational",
+    )
+    assert all(c.action_type != "request_material" for c in cands)
 
 
 def test_idempotency_key_with_different_payload_returns_409() -> None:

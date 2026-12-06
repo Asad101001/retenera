@@ -1,8 +1,8 @@
 """Phase 6 agent API.
 
 Candidate generation is deterministic and closed-world: the planner can only
-persist actions returned by the rules below. This module intentionally does not
-execute external side effects; Tier 1 actions are approval-gated.
+persist actions returned by the rules below. Execution happens asynchronously in
+worker-agent via the durable PostgreSQL `agent_jobs` queue.
 """
 
 import hashlib
@@ -14,6 +14,8 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+
+from recall_core.agent_status import recompute_run_status
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
@@ -62,14 +64,14 @@ def _priority(urgency: float, mastery: float, weight: float = 1.0) -> float:
     return round(max(0.0, urgency) * (1.0 - min(1.0, max(0.0, mastery))) * weight, 6)
 
 
-def _strategy_weights(conn: Any, user_id: UUID) -> dict[str, float]:
+def _action_success_weights(conn: Any, user_id: UUID) -> dict[str, float]:
+    """Compute smoothed action-completion / outcome weights per strategy (not a full bandit)."""
     rows = conn.execute(
         text("select strategy, trials, successes from strategy_stats where user_id = :u"),
         {"u": user_id},
     ).all()
     weights: dict[str, float] = {}
     for r in rows:
-        # Bayesian smoothed success rate mapped to [0.8, 1.2] multiplier.
         rate = (int(r.successes) + 1.0) / (int(r.trials) + 2.0)
         weights[str(r.strategy)] = 0.8 + 0.4 * rate
     return weights
@@ -86,8 +88,7 @@ def generate_candidates(
     """Generate a bounded set of typed candidates using database facts only."""
     candidates: list[CandidateOut] = []
     req_terms = {t.lower() for t in request_text.split() if len(t) >= 3}
-    matched_request = False
-    strat_weights = _strategy_weights(conn, user_id)
+    strat_weights = _action_success_weights(conn, user_id)
 
     weak = conn.execute(
         text(
@@ -104,8 +105,6 @@ def generate_candidates(
         if mastery < 0.65 and int(row.attempts) > 0:
             name_l = str(row.name).lower()
             boost = 0.5 if req_terms and any(t in name_l for t in req_terms) else 0.0
-            if boost > 0:
-                matched_request = True
             w = strat_weights.get("review_concept", 1.0)
             candidates.append(
                 CandidateOut(
@@ -132,8 +131,6 @@ def generate_candidates(
     for row in due:
         name_l = str(row.name).lower()
         boost = 0.5 if req_terms and any(t in name_l for t in req_terms) else 0.0
-        if boost > 0:
-            matched_request = True
         w = strat_weights.get("schedule_session", 1.0)
         candidates.append(
             CandidateOut(
@@ -164,8 +161,6 @@ def generate_candidates(
     for row in missing:
         name_l = str(row.name).lower()
         boost = 0.5 if req_terms and any(t in name_l for t in req_terms) else 0.0
-        if boost > 0:
-            matched_request = True
         w = strat_weights.get("generate_quiz", 1.0)
         candidates.append(
             CandidateOut(
@@ -178,22 +173,29 @@ def generate_candidates(
             )
         )
 
-    if mode == "conversational" and req_terms and not matched_request:
-        topic = request_text.strip()[:120]
-        key_hash = hashlib.sha256(topic.lower().encode()).hexdigest()[:12]
-        candidates.append(
-            CandidateOut(
-                candidate_key=f"material:{key_hash}",
-                action_type="request_material",
-                payload={
-                    "topic": topic,
-                    "reason": "No matching concepts found for conversational study request.",
-                },
-                tier=0,
-                priority=0.85,
-                reason="Requested topic is not yet covered in your knowledge base.",
+    if mode == "conversational" and req_terms:
+        # Check ALL user concepts before deciding material is missing (not just weak/due ones).
+        all_concepts = conn.execute(
+            text("select id, name from concepts where user_id = :u limit 200"),
+            {"u": user_id},
+        ).all()
+        topic_exists = any(any(t in str(c.name).lower() for t in req_terms) for c in all_concepts)
+        if not topic_exists:
+            topic = request_text.strip()[:120]
+            key_hash = hashlib.sha256(topic.lower().encode()).hexdigest()[:12]
+            candidates.append(
+                CandidateOut(
+                    candidate_key=f"material:{key_hash}",
+                    action_type="request_material",
+                    payload={
+                        "topic": topic,
+                        "reason": "No matching concepts found for conversational study request.",
+                    },
+                    tier=0,
+                    priority=0.85,
+                    reason="Requested topic is not yet covered in your knowledge base.",
+                )
             )
-        )
 
     candidates.sort(key=lambda item: (-item.priority, item.candidate_key))
     return candidates[:8]
@@ -254,7 +256,6 @@ def create_run(body: RunIn, request: Request) -> RunOut:
     user_id = cfg.default_user_id
     now = request.app.state.clock()
     with request.app.state.engine.begin() as conn:
-        # Serialize concurrent runs sharing an idempotency key for the same user.
         conn.execute(
             text("select pg_advisory_xact_lock(hashtext(:lock_key))"),
             {"lock_key": f"{user_id}:{body.idempotency_key}"},
@@ -298,7 +299,9 @@ def create_run(body: RunIn, request: Request) -> RunOut:
             mode=body.mode,
         )
         selected = all_candidates[: min(5, max(1, body.available_minutes // 10))]
-        status = "awaiting_approval" if any(item.tier == 1 for item in selected) else "planned"
+        initial_status = (
+            "awaiting_approval" if any(item.tier == 1 for item in selected) else "planned"
+        )
         conn.execute(
             text(
                 "insert into agent_runs (id, user_id, mode, status, input, observation, plan, "
@@ -310,7 +313,7 @@ def create_run(body: RunIn, request: Request) -> RunOut:
                 "id": run_id,
                 "u": user_id,
                 "mode": body.mode,
-                "status": status,
+                "status": initial_status,
                 "input": json.dumps(body.model_dump()),
                 "observation": json.dumps(
                     {
@@ -358,7 +361,7 @@ def create_run(body: RunIn, request: Request) -> RunOut:
                     "payload": json.dumps(item.payload),
                     "tier": item.tier,
                     "priority": item.priority,
-                    # Tier 0 is pre-authorized (approved for background execution, not yet run).
+                    # Tier 0 is pre-authorized (queued for worker execution, not yet executed).
                     "status": "approved" if item.tier == 0 else "proposed",
                     "idem": idem,
                 },
@@ -374,6 +377,7 @@ def create_run(body: RunIn, request: Request) -> RunOut:
                 "candidate_created",
                 {"candidate_key": item.candidate_key, "tier": item.tier, "priority": item.priority},
             )
+        status = recompute_run_status(conn, run_id)
     return RunOut(run_id=run_id, status=status, candidates=selected)
 
 
@@ -467,21 +471,7 @@ def decide_action(action_id: UUID, body: DecisionIn, request: Request) -> Action
             f"action_{body.decision}d",
             {"action_type": row.action_type},
         )
-        remaining = conn.execute(
-            text(
-                "select count(*) from proposed_actions where run_id = :r and tier = 1 "
-                "and status = 'proposed'"
-            ),
-            {"r": row.run_id},
-        ).scalar_one()
-        if int(remaining) == 0:
-            conn.execute(
-                text(
-                    "update agent_runs set status = 'planned' "
-                    "where id = :r and status = 'awaiting_approval'"
-                ),
-                {"r": row.run_id},
-            )
+        recompute_run_status(conn, row.run_id)
     return ActionOut(action_id=action_id, status=status, tier=int(row.tier))
 
 
@@ -512,8 +502,12 @@ def list_sessions(request: Request) -> list[dict[str, Any]]:
             conn.execute(
                 text(
                     "select s.id, s.concept_id, c.name as concept_name, s.due_questions, "
-                    "s.scheduled_for, s.status from study_sessions s "
-                    "join concepts c on c.id = s.concept_id "
+                    "s.estimated_minutes, s.scheduled_for, s.status, s.completed_at, "
+                    "coalesce((select array_agg(si.question_id order by si.seq) "
+                    "from study_session_items si where si.session_id = s.id), '{}') "
+                    "as question_ids "
+                    "from study_sessions s "
+                    "join concepts c on c.id = s.concept_id and c.user_id = s.user_id "
                     "where s.user_id = :u order by s.scheduled_for desc limit 50"
                 ),
                 {"u": user_id},
@@ -522,6 +516,38 @@ def list_sessions(request: Request) -> list[dict[str, Any]]:
             .all()
         )
     return [dict(row) for row in rows]
+
+
+@router.post("/sessions/{session_id}/complete")
+def complete_session(session_id: UUID, request: Request) -> dict[str, Any]:
+    user_id = request.app.state.settings.default_user_id
+    with request.app.state.engine.begin() as conn:
+        row = conn.execute(
+            text(
+                "update study_sessions set status = 'completed', completed_at = now() "
+                "where id = :id and user_id = :u and status = 'scheduled' returning id, status"
+            ),
+            {"id": session_id, "u": user_id},
+        ).one_or_none()
+        if row is None:
+            raise HTTPException(404, "scheduled study session not found")
+    return {"session_id": str(row.id), "status": row.status}
+
+
+@router.post("/sessions/{session_id}/cancel")
+def cancel_session(session_id: UUID, request: Request) -> dict[str, Any]:
+    user_id = request.app.state.settings.default_user_id
+    with request.app.state.engine.begin() as conn:
+        row = conn.execute(
+            text(
+                "update study_sessions set status = 'cancelled' "
+                "where id = :id and user_id = :u and status = 'scheduled' returning id, status"
+            ),
+            {"id": session_id, "u": user_id},
+        ).one_or_none()
+        if row is None:
+            raise HTTPException(404, "scheduled study session not found")
+    return {"session_id": str(row.id), "status": row.status}
 
 
 @router.get("/material-requests")

@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from recall_agent.executors import execute_action, is_grounded, sanitize_context
-from recall_agent.worker import AgentWorker, ClaimedJob
+from recall_agent.worker import AgentWorker, ClaimedJob, LeaseLostError
 
 USER_ID = UUID("00000000-0000-0000-0000-000000000001")
 
@@ -54,10 +54,13 @@ def test_worker_retries_then_fails_when_attempts_exhausted() -> None:
         payload={"concept_id": str(uuid4())},
         attempts=1,
         max_attempts=3,
+        lease_token=uuid4(),
     )
+    conn.execute.return_value.rowcount = 1
     worker._mark_failed(conn, job_retry, "temporary error")
     first_params = conn.execute.call_args_list[0].args[1]
     assert first_params["st"] == "queued"
+    assert first_params["backoff_s"] == 2
 
     conn.reset_mock()
     job_exhausted = ClaimedJob(
@@ -69,11 +72,33 @@ def test_worker_retries_then_fails_when_attempts_exhausted() -> None:
         payload={"concept_id": str(uuid4())},
         attempts=3,
         max_attempts=3,
+        lease_token=uuid4(),
     )
+    conn.execute.return_value.rowcount = 1
     worker._mark_failed(conn, job_exhausted, "permanent error")
     exhausted_params = conn.execute.call_args_list[0].args[1]
     assert exhausted_params["st"] == "failed"
     assert exhausted_params["backoff_s"] == 0
+
+
+def test_mark_completed_raises_lease_lost_when_token_stolen() -> None:
+    engine = MagicMock()
+    conn = MagicMock()
+    conn.execute.return_value.rowcount = 0
+    worker = AgentWorker(engine, worker_id="stale-worker")
+    job = ClaimedJob(
+        id=uuid4(),
+        action_id=uuid4(),
+        run_id=uuid4(),
+        user_id=USER_ID,
+        action_type="schedule_session",
+        payload={},
+        attempts=1,
+        max_attempts=3,
+        lease_token=uuid4(),
+    )
+    with pytest.raises(LeaseLostError):
+        worker._mark_completed(conn, job, {"ok": True})
 
 
 def test_is_grounded_rejects_unrelated_hallucination() -> None:

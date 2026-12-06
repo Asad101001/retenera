@@ -103,3 +103,59 @@ def test_expired_lease_is_recovered_by_another_worker(clean: None, engine: Engin
         ).one()
         assert row.status == "completed"
         assert row.attempts == 2
+
+
+def test_final_attempt_expired_lease_is_marked_failed_not_stuck(
+    clean: None, engine: Engine
+) -> None:
+    with engine.begin() as conn:
+        cid = conn.execute(
+            text(
+                "insert into concepts (user_id, name, summary) "
+                "values (:u, 'Outbox', 'Transactional outbox') returning id"
+            ),
+            {"u": DEFAULT_USER},
+        ).scalar_one()
+        run_id = conn.execute(
+            text(
+                "insert into agent_runs (user_id, mode, status, idempotency_key) "
+                "values (:u, 'proactive', 'running', 'final-attempt-001') returning id"
+            ),
+            {"u": DEFAULT_USER},
+        ).scalar_one()
+        action_id = conn.execute(
+            text(
+                "insert into proposed_actions "
+                "(run_id, user_id, candidate_key, action_type, payload, "
+                "tier, status, idempotency_key) "
+                "values (:r, :u, 'quiz:outbox', 'generate_quiz', "
+                "cast(:p as jsonb), 0, 'approved', 'act-final-001') returning id"
+            ),
+            {"r": run_id, "u": DEFAULT_USER, "p": f'{{"concept_id": "{cid}"}}'},
+        ).scalar_one()
+        conn.execute(
+            text(
+                "insert into agent_jobs "
+                "(action_id, run_id, user_id, action_type, payload, status, attempts, max_attempts, "
+                "lease_owner, lease_expires_at) "
+                "values (:a, :r, :u, 'generate_quiz', cast(:p as jsonb), 'running', 3, 3, "
+                "'dead-worker', now() - interval '5 minutes')"
+            ),
+            {"a": action_id, "r": run_id, "u": DEFAULT_USER, "p": f'{{"concept_id": "{cid}"}}'},
+        )
+
+    worker = AgentWorker(engine, worker_id="sweeper-worker")
+    assert worker.process_one() is False
+
+    with engine.connect() as conn:
+        job_row = conn.execute(
+            text("select status, last_error from agent_jobs where action_id = :a"),
+            {"a": action_id},
+        ).one()
+        run_status = conn.execute(
+            text("select status from agent_runs where id = :r"),
+            {"r": run_id},
+        ).scalar_one()
+        assert job_row.status == "failed"
+        assert "final permitted attempt" in str(job_row.last_error)
+        assert run_status == "failed"

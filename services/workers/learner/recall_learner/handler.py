@@ -1,4 +1,4 @@
-from sqlalchemy import Connection
+from sqlalchemy import Connection, text
 
 from recall_core.events import AttemptSubmitted, Event, MasteryUpdated, make_event
 from recall_core.learning.store import rebuild_concept, rebuild_question
@@ -14,6 +14,13 @@ class LearnerHandler:
         payload = AttemptSubmitted.model_validate(event.payload)
         schedule = rebuild_question(conn, event.user_id, payload.question_id)
         mastery = rebuild_concept(conn, event.user_id, payload.concept_id)
+        conn.execute(
+            text(
+                "update intervention_outcomes set mastery_after = :m, measured_at = now() "
+                "where user_id = :u and concept_id = :c and measured_at is null"
+            ),
+            {"m": mastery, "u": event.user_id, "c": payload.concept_id},
+        )
         LEARNER_UPDATES.labels("attempt").inc()
         enqueue(
             conn,

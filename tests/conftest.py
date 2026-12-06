@@ -62,7 +62,7 @@ def clean(engine: Engine, redis_client: "redis_lib.Redis[str]") -> None:
             text(
                 "truncate documents, chunks, concepts, concept_edges, questions, "
                 "attempts, learner_state, question_schedule, ticks, reminders, "
-                "study_sessions, material_requests, "
+                "study_session_items, study_sessions, material_requests, intervention_outcomes, "
                 "agent_runs, proposed_actions, agent_steps, agent_jobs, audit_log, "
                 "strategy_stats, outbox, processed_events restart identity cascade"
             )
