@@ -136,8 +136,8 @@ def test_final_attempt_expired_lease_is_marked_failed_not_stuck(
         conn.execute(
             text(
                 "insert into agent_jobs "
-                "(action_id, run_id, user_id, action_type, payload, status, attempts, max_attempts, "
-                "lease_owner, lease_expires_at) "
+                "(action_id, run_id, user_id, action_type, payload, "
+                "status, attempts, max_attempts, lease_owner, lease_expires_at) "
                 "values (:a, :r, :u, 'generate_quiz', cast(:p as jsonb), 'running', 3, 3, "
                 "'dead-worker', now() - interval '5 minutes')"
             ),

@@ -26,7 +26,8 @@ def recompute_run_status(conn: Connection, run_id: UUID) -> str:
     if any(int(a.tier) == 1 and str(a.status) == "proposed" for a in actions):
         conn.execute(
             text(
-                "update agent_runs set status = 'awaiting_approval', finished_at = null where id = :r"
+                "update agent_runs set status = 'awaiting_approval', "
+                "finished_at = null where id = :r"
             ),
             {"r": run_id},
         )
