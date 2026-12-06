@@ -306,7 +306,7 @@ services:
         condition: service_healthy
 
   toxiproxy:
-    image: ghcr.io/shopify/toxiproxy:2.11.0
+    image: ghcr.io/shopify/toxiproxy:2.13.0
     profiles: ["hardening"]
     restart: unless-stopped
     ports:
