@@ -261,7 +261,7 @@ services:
       - ../prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
 
   grafana:
-    image: grafana/grafana:11.4.0
+    image: grafana/grafana:13.3.2
     profiles: ["obs"]
     restart: unless-stopped
     environment:
