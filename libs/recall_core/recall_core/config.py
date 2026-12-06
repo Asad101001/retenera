@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     otel_endpoint: str | None = Field(default=None, validation_alias="OTEL_EXPORTER_OTLP_ENDPOINT")
     n8n_doc_ready_webhook_url: str | None = None
     n8n_hmac_secret: str = ""
+    allow_insecure_webhooks: bool = False
     n8n_webhook_timeout_seconds: float = 5.0
     max_deliveries: int = 5
     internal_api_token: str = ""

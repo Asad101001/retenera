@@ -43,10 +43,16 @@ class WebhookIn(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
-def verify_hmac_signature(secret: str, body: bytes, signature_header: str | None) -> bool:
-    """Verify ``sha256=<hex>`` HMAC signature in constant time."""
+def verify_hmac_signature(
+    secret: str,
+    body: bytes,
+    signature_header: str | None,
+    *,
+    allow_insecure: bool = False,
+) -> bool:
+    """Verify ``sha256=<hex>`` HMAC signature in constant time (fails closed by default)."""
     if not secret:
-        return True
+        return allow_insecure
     if not signature_header or not signature_header.startswith("sha256="):
         return False
     expected = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
@@ -132,9 +138,6 @@ def capture_note(body: CaptureIn, request: Request) -> CaptureOut:
     object_key = f"raw/{user_id}/{content_hash}.txt"
     text_key = f"text/{doc_id}.txt"
 
-    request.app.state.blobstore.put(object_key, data, "text/plain; charset=utf-8")
-    request.app.state.blobstore.put(text_key, data, "text/plain; charset=utf-8")
-
     with request.app.state.engine.begin() as conn:
         row = conn.execute(
             text(
@@ -164,6 +167,8 @@ def capture_note(body: CaptureIn, request: Request) -> CaptureOut:
                 {"u": user_id, "hash": content_hash},
             ).one()
             return CaptureOut(document_id=str(existing.id), status=existing.status, duplicate=True)
+        request.app.state.blobstore.put(object_key, data, "text/plain; charset=utf-8")
+        request.app.state.blobstore.put(text_key, data, "text/plain; charset=utf-8")
         enqueue(
             conn,
             make_event(
@@ -184,7 +189,12 @@ async def receive_n8n_webhook(request: Request) -> dict[str, Any]:
     cfg = request.app.state.settings
     raw_body = await request.body()
     sig = request.headers.get("x-recall-signature")
-    if not verify_hmac_signature(cfg.n8n_hmac_secret, raw_body, sig):
+    if not verify_hmac_signature(
+        cfg.n8n_hmac_secret,
+        raw_body,
+        sig,
+        allow_insecure=cfg.allow_insecure_webhooks,
+    ):
         raise HTTPException(401, "invalid webhook signature")
 
     payload = WebhookIn.model_validate_json(raw_body)

@@ -44,6 +44,9 @@ def test_verify_hmac_signature() -> None:
     assert verify_hmac_signature("secret", body, sig) is True
     assert verify_hmac_signature("secret", body, "sha256=wrong") is False
     assert verify_hmac_signature("secret", body, None) is False
+    # Empty secret must fail closed unless allow_insecure=True
+    assert verify_hmac_signature("", body, None) is False
+    assert verify_hmac_signature("", body, None, allow_insecure=True) is True
 
 
 def test_daily_digest_returns_summary() -> None:

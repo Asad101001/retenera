@@ -8,7 +8,12 @@ from uuid import UUID, uuid4
 from fastapi.testclient import TestClient
 
 from recall_api.main import create_app
-from recall_api.retrieval import QueryResponse, reciprocal_rank_fusion
+from recall_api.retrieval import (
+    QueryResponse,
+    build_or_tsquery,
+    query_to_hypothesis,
+    reciprocal_rank_fusion,
+)
 from recall_core.config import Settings
 
 DOC_ID = UUID("11111111-1111-1111-1111-111111111111")
@@ -120,3 +125,38 @@ class TestRetrieveAndGround:
         assert body.results[0].chunk_id == cid
         assert body.results[0].page_num == 2
         assert abs(body.results[0].entailment_score - 0.91) < 1e-6
+
+    def test_falls_back_to_lexical_when_ml_is_unavailable(self) -> None:
+        import httpx
+
+        client = self._client()
+        cid = uuid4()
+        fts_rows = [
+            {
+                "id": cid,
+                "document_id": DOC_ID,
+                "filename": "lecture.pdf",
+                "seq": 0,
+                "page_num": 1,
+                "text": "HNSW indexing speeds up vector search.",
+            }
+        ]
+        with (
+            patch("recall_api.retrieval._ml_embed", side_effect=httpx.ConnectError("ml down")),
+            patch("recall_api.retrieval.lexical_search", return_value=fts_rows),
+        ):
+            resp = client.post("/query", json={"query": "Why is HNSW indexing fast?"})
+        assert resp.status_code == 200
+        body = QueryResponse.model_validate(resp.json())
+        assert body.degraded is True
+        assert body.abstained is False
+        assert len(body.results) == 1
+        assert body.results[0].chunk_id == cid
+
+
+def test_query_helpers() -> None:
+    assert "outbox" in build_or_tsquery("How does the outbox work?")
+    assert " | " in build_or_tsquery("HNSW cosine similarity")
+    hyp = query_to_hypothesis("Why is HNSW useful?")
+    assert hyp.startswith("This passage provides evidence to answer:")
+    assert not hyp.endswith("?")

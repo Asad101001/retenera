@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import cast
 from uuid import UUID
@@ -11,7 +12,32 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection, Engine, text
 
 from recall_core.config import Settings
+from recall_core.logging import get_logger
 from recall_core.metrics import RETRIEVAL_ABSTENTIONS, RETRIEVAL_SECONDS
+
+log = get_logger("recall.retrieval")
+
+_FTS_STOPWORDS = {
+    "the",
+    "and",
+    "for",
+    "that",
+    "with",
+    "from",
+    "this",
+    "are",
+    "was",
+    "were",
+    "what",
+    "when",
+    "where",
+    "how",
+    "why",
+    "does",
+    "did",
+    "can",
+    "you",
+}
 
 
 class Citation(BaseModel):
@@ -38,17 +64,32 @@ class QueryResponse(BaseModel):
     abstained: bool
     abstention_reason: str | None = None
     max_entailment_score: float = 0.0
+    degraded: bool = False
+
+
+def build_or_tsquery(query: str) -> str:
+    """Build an OR-joined tsquery string so natural-language queries match partial terms."""
+    tokens = [
+        t
+        for t in re.findall(r"[a-zA-Z0-9]+", query.lower())
+        if len(t) >= 2 and t not in _FTS_STOPWORDS
+    ]
+    if not tokens:
+        tokens = re.findall(r"[a-zA-Z0-9]+", query.lower())
+    return " | ".join(dict.fromkeys(tokens))
+
+
+def query_to_hypothesis(query: str) -> str:
+    """Convert a user question into a declarative grounding hypothesis for NLI."""
+    cleaned = query.strip().rstrip("?!.")
+    return f"This passage provides evidence to answer: {cleaned}."
 
 
 def reciprocal_rank_fusion(
     *ranked_lists: list[UUID],
     k: int = 60,
 ) -> list[tuple[UUID, float]]:
-    """Merge multiple ranked UUID lists using Reciprocal Rank Fusion (RRF).
-
-    Score for each item is ``sum(1 / (k + rank))`` across lists where it appears
-    (1-based rank). Deterministic tie-breaking by insertion order.
-    """
+    """Merge multiple ranked UUID lists using Reciprocal Rank Fusion (RRF)."""
     scores: dict[UUID, float] = {}
     for ranked in ranked_lists:
         for rank_idx, item_id in enumerate(ranked, start=1):
@@ -58,6 +99,40 @@ def reciprocal_rank_fusion(
 
 def _pg_vector(vec: list[float]) -> str:
     return "[" + ",".join(f"{v:.8f}" for v in vec) + "]"
+
+
+def lexical_search(
+    conn: Connection,
+    *,
+    user_id: UUID,
+    query: str,
+    pool_size: int = 20,
+    document_id: UUID | None = None,
+) -> list[dict[str, object]]:
+    """Run OR-relaxed Postgres full-text search on chunks."""
+    or_q = build_or_tsquery(query)
+    if not or_q:
+        return []
+    doc_filter = "and c.document_id = :doc_id " if document_id is not None else ""
+    params: dict[str, object] = {"user_id": user_id, "or_q": or_q, "pool": pool_size}
+    if document_id is not None:
+        params["doc_id"] = document_id
+
+    rows = (
+        conn.execute(
+            text(
+                "select c.id, c.document_id, d.filename, c.seq, c.page_num, c.text "
+                "from chunks c join documents d on d.id = c.document_id "
+                f"where d.user_id = :user_id "
+                f"and c.tsv @@ to_tsquery('english', :or_q) {doc_filter}"
+                "order by ts_rank_cd(c.tsv, to_tsquery('english', :or_q)) desc limit :pool"
+            ),
+            params,
+        )
+        .mappings()
+        .all()
+    )
+    return [dict(r) for r in rows]
 
 
 def hybrid_search(
@@ -70,15 +145,11 @@ def hybrid_search(
     rrf_k: int = 60,
     document_id: UUID | None = None,
 ) -> list[tuple[dict[str, object], float]]:
-    """Run vector + tsvector FTS queries and merge with RRF.
-
-    Returns a list of ``(row_dict, rrf_score)`` ordered by RRF score descending.
-    """
+    """Run vector + tsvector FTS queries and merge with RRF."""
     doc_filter = "and c.document_id = :doc_id " if document_id is not None else ""
     params: dict[str, object] = {
         "user_id": user_id,
         "vec": _pg_vector(query_embedding),
-        "q": query,
         "pool": pool_size,
     }
     if document_id is not None:
@@ -97,27 +168,15 @@ def hybrid_search(
         .mappings()
         .all()
     )
-
-    bm25_rows = (
-        conn.execute(
-            text(
-                "select c.id, c.document_id, d.filename, c.seq, c.page_num, c.text "
-                "from chunks c join documents d on d.id = c.document_id "
-                f"where d.user_id = :user_id "
-                f"and c.tsv @@ plainto_tsquery('english', :q) {doc_filter}"
-                "order by ts_rank_cd(c.tsv, plainto_tsquery('english', :q)) desc limit :pool"
-            ),
-            params,
-        )
-        .mappings()
-        .all()
+    bm25_rows = lexical_search(
+        conn, user_id=user_id, query=query, pool_size=pool_size, document_id=document_id
     )
 
     by_id: dict[UUID, dict[str, object]] = {}
-    for row in [*vec_rows, *bm25_rows]:
+    for row in [*[dict(r) for r in vec_rows], *bm25_rows]:
         cid = cast(UUID, row["id"])
         if cid not in by_id:
-            by_id[cid] = dict(row)
+            by_id[cid] = row
 
     vec_ids = [cast(UUID, r["id"]) for r in vec_rows]
     bm25_ids = [cast(UUID, r["id"]) for r in bm25_rows]
@@ -156,21 +215,38 @@ def retrieve_and_ground(
     document_id: UUID | None = None,
     top_k: int | None = None,
 ) -> QueryResponse:
-    """Execute full Phase 3 RAG retrieval pipeline with NLI abstention gate."""
+    """Execute hybrid retrieval + rerank + declarative NLI gate with lexical fallback."""
     started = time.monotonic()
     k = top_k or settings.retrieval_top_k
-    q_vec = _ml_embed(settings.ml_base_url, query)
+    degraded = False
 
-    with engine.connect() as conn:
-        candidates = hybrid_search(
-            conn,
-            user_id=user_id,
-            query=query,
-            query_embedding=q_vec,
-            pool_size=settings.retrieval_rerank_pool,
-            rrf_k=settings.retrieval_rrf_k,
-            document_id=document_id,
-        )
+    try:
+        q_vec = _ml_embed(settings.ml_base_url, query)
+        with engine.connect() as conn:
+            candidates = hybrid_search(
+                conn,
+                user_id=user_id,
+                query=query,
+                query_embedding=q_vec,
+                pool_size=settings.retrieval_rerank_pool,
+                rrf_k=settings.retrieval_rrf_k,
+                document_id=document_id,
+            )
+    except (httpx.HTTPError, OSError) as exc:
+        log.warning("ml_embed_unavailable_falling_back_to_fts", error=str(exc)[:150])
+        degraded = True
+        with engine.connect() as conn:
+            fts_rows = lexical_search(
+                conn,
+                user_id=user_id,
+                query=query,
+                pool_size=k,
+                document_id=document_id,
+            )
+        candidates = [
+            (row, 1.0 / (settings.retrieval_rrf_k + idx))
+            for idx, row in enumerate(fts_rows, start=1)
+        ]
 
     if not candidates:
         RETRIEVAL_ABSTENTIONS.labels("no_candidates").inc()
@@ -181,21 +257,36 @@ def retrieve_and_ground(
             abstained=True,
             abstention_reason="no matching passages found",
             max_entailment_score=0.0,
+            degraded=degraded,
         )
 
     passages = [str(row["text"]) for row, _ in candidates]
-    rerank_scores = _ml_rerank(settings.ml_base_url, query, passages)
-    reranked = sorted(
-        zip(candidates, rerank_scores, strict=True),
-        key=lambda item: item[1],
-        reverse=True,
-    )[:k]
+    if degraded:
+        reranked = [((row, rrf), 0.0) for row, rrf in candidates[:k]]
+    else:
+        try:
+            rerank_scores = _ml_rerank(settings.ml_base_url, query, passages)
+            reranked = sorted(
+                zip(candidates, rerank_scores, strict=True),
+                key=lambda item: item[1],
+                reverse=True,
+            )[:k]
+        except (httpx.HTTPError, OSError) as exc:
+            log.warning("ml_rerank_unavailable", error=str(exc)[:150])
+            degraded = True
+            reranked = [((row, rrf), 0.0) for row, rrf in candidates[:k]]
 
+    hypothesis = query_to_hypothesis(query)
     citations: list[Citation] = []
     for (row, rrf_score), rerank_score in reranked:
         passage_text = str(row["text"])
-        entail_probs = _ml_entail(settings.ml_base_url, passage_text, [query])
-        entail_score = entail_probs[0] if entail_probs else 0.0
+        entail_score = 0.0
+        if not degraded:
+            try:
+                entail_probs = _ml_entail(settings.ml_base_url, passage_text, [hypothesis])
+                entail_score = entail_probs[0] if entail_probs else 0.0
+            except (httpx.HTTPError, OSError):
+                degraded = True
         citations.append(
             Citation(
                 chunk_id=cast(UUID, row["id"]),
@@ -211,7 +302,7 @@ def retrieve_and_ground(
         )
 
     max_entail = max((c.entailment_score for c in citations), default=0.0)
-    if max_entail < settings.retrieval_entailment_threshold:
+    if not degraded and max_entail < settings.retrieval_entailment_threshold:
         RETRIEVAL_ABSTENTIONS.labels("low_entailment").inc()
         RETRIEVAL_SECONDS.labels("abstained").observe(time.monotonic() - started)
         return QueryResponse(
@@ -220,12 +311,16 @@ def retrieve_and_ground(
             abstained=True,
             abstention_reason="insufficient evidence entailment",
             max_entailment_score=max_entail,
+            degraded=False,
         )
 
-    RETRIEVAL_SECONDS.labels("grounded").observe(time.monotonic() - started)
+    RETRIEVAL_SECONDS.labels("degraded" if degraded else "grounded").observe(
+        time.monotonic() - started
+    )
     return QueryResponse(
         query=query,
         results=citations,
         abstained=False,
         max_entailment_score=max_entail,
+        degraded=degraded,
     )

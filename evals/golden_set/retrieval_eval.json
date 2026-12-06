@@ -101,6 +101,16 @@
       "query": "How do you bake a chocolate souffle at 180 degrees?",
       "expected_id": null,
       "should_abstain": true
+    },
+    {
+      "query": "Explain why transactional outbox avoids distributed two-phase commit",
+      "expected_id": "00000000-0000-0000-0000-000000000101",
+      "should_abstain": false
+    },
+    {
+      "query": "What is the weather forecast for Tokyo next Tuesday?",
+      "expected_id": null,
+      "should_abstain": true
     }
   ]
 }
