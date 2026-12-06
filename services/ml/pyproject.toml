@@ -15,6 +15,8 @@ dependencies = [
   "httpx==0.29.0",
   "pydantic==2.14.4",
   "structlog==26.1.0",
+  "opentelemetry-api==1.45.2",
+  "opentelemetry-sdk==1.45.2",
 ]
 
 [tool.setuptools.packages.find]
