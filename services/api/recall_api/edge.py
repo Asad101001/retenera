@@ -112,7 +112,7 @@ def daily_digest(request: Request) -> DigestOut:
     ]
     weak_names = ", ".join(w["name"] for w in weak_list) or "None"
     summary = (
-        f"Recall Daily Digest: {due_count} due reviews, "
+        f"Retenera Daily Digest: {due_count} due reviews, "
         f"{pending_approvals} pending approvals, "
         f"{recent_docs} docs this week. Weakest: {weak_names}."
     )

@@ -95,7 +95,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const d = (($json.result || {}).digest) || {};\nconst weakest = (d.weakest || []).join(', ') || 'none yet';\nconst text = `Recall morning digest: ${d.due || 0} reviews due, ${d.new || 0} new cards. Weakest: ${weakest}.`;\nreturn [{ json: { text } }];"
+        "jsCode": "const d = (($json.result || {}).digest) || {};\nconst weakest = (d.weakest || []).join(', ') || 'none yet';\nconst text = `Retenera morning digest: ${d.due || 0} reviews due, ${d.new || 0} new cards. Weakest: ${weakest}.`;\nreturn [{ json: { text } }];"
       },
       "id": "w2-format",
       "name": "Format Digest",

@@ -278,7 +278,9 @@ def pending_reminders(request: Request) -> list[ReminderOut]:
                 user_id=r.user_id,
                 kind=r.kind,
                 bucket_key=r.bucket_key,
-                text=f"Recall: {due} review{'s' if due != 1 else ''} due, {new} new cards waiting.",
+                text=(
+                    f"Retenera: {due} review{'s' if due != 1 else ''} due, {new} new cards waiting."
+                ),
                 created_at=r.created_at,
             )
         )

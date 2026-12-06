@@ -195,7 +195,7 @@ def test_health_ready_and_minimal_ui(client: TestClient) -> None:
     assert ready.json() == {"postgres": "ok", "redis": "ok"}
     home = client.get("/")
     assert home.status_code == 200
-    assert "Recall" in home.text
+    assert "Retenera" in home.text
     partial = client.get("/ui/documents")
     assert partial.status_code == 200
     assert "No documents uploaded yet." in partial.text
