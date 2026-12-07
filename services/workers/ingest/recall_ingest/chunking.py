@@ -49,7 +49,9 @@ def _paragraph_spans(page_text: str, page_offset: int) -> list[_Span]:
         trailing = len(part) - len(part.rstrip())
         start = page_offset + pos + leading
         end = page_offset + pos + part_len - trailing
-        spans.append(_Span(text=page_text[pos + leading : pos + part_len - trailing], start=start, end=end))
+        spans.append(
+            _Span(text=page_text[pos + leading : pos + part_len - trailing], start=start, end=end)
+        )
         pos += part_len
     return spans
 

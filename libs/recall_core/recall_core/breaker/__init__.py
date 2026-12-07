@@ -66,4 +66,6 @@ class CircuitBreaker:
         with self._lock:
             self._state = BreakerState.OPEN
             self._opened_at = time.monotonic()
-            self._active_timeout = max(0.0, cooldown) if cooldown is not None else self.recovery_timeout
+            self._active_timeout = (
+                max(0.0, cooldown) if cooldown is not None else self.recovery_timeout
+            )

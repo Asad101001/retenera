@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-from typing import cast
 from uuid import UUID
 
 import httpx
@@ -251,7 +250,7 @@ class IngestHandler:
             parsed = _EmbedPayload.model_validate(resp.json())
             if len(parsed.embeddings) != len(texts):
                 raise ValueError(f"expected {len(texts)} embeddings, got {len(parsed.embeddings)}")
-            return cast(list[list[float]], parsed.embeddings)
+            return parsed.embeddings
 
     @staticmethod
     def _pg_vector(vec: list[float]) -> str:

@@ -120,7 +120,9 @@ class GroqProvider:
                     last_exc = exc
                     if attempt >= self.max_retries:
                         raise
-                    time.sleep(min(self.max_inline_wait, 0.5 * (2**attempt) + random.uniform(0, 0.25)))
+                    time.sleep(
+                        min(self.max_inline_wait, 0.5 * (2**attempt) + random.uniform(0, 0.25))
+                    )
                     continue
 
                 if resp.status_code == 429:
@@ -136,13 +138,17 @@ class GroqProvider:
                     wait = (
                         retry_after
                         if retry_after is not None
-                        else min(self.max_inline_wait, (1.5 * (2**attempt)) + random.uniform(0, 0.5))
+                        else min(
+                            self.max_inline_wait, (1.5 * (2**attempt)) + random.uniform(0, 0.5)
+                        )
                     )
                     time.sleep(max(0.0, min(wait, self.max_inline_wait)))
                     continue
 
                 if resp.status_code >= 500 and attempt < self.max_retries:
-                    time.sleep(min(self.max_inline_wait, 0.5 * (2**attempt) + random.uniform(0, 0.25)))
+                    time.sleep(
+                        min(self.max_inline_wait, 0.5 * (2**attempt) + random.uniform(0, 0.25))
+                    )
                     continue
 
                 resp.raise_for_status()
@@ -223,7 +229,9 @@ class LLMGateway:
                 breaker.record_success()
                 return resp
             except LLMRateLimitError as exc:
-                cooldown = exc.retry_after if exc.retry_after is not None else breaker.recovery_timeout
+                cooldown = (
+                    exc.retry_after if exc.retry_after is not None else breaker.recovery_timeout
+                )
                 breaker.trip(cooldown)
                 errors.append(f"{provider.name}: {exc}")
                 log.warning("llm_provider_rate_limited", provider=provider.name, cooldown=cooldown)

@@ -1,5 +1,6 @@
 """Unit tests for Phase 4 deterministic and LLM-assisted concept extraction."""
 
+import json
 from unittest.mock import MagicMock
 
 import pytest
@@ -68,12 +69,30 @@ def test_extract_with_llm_filters_junk_and_duplicates() -> None:
     gateway.generate.return_value = LLMResponse(
         provider="groq",
         model="openai/gpt-oss-20b",
-        content=(
-            '['
-            '{"name": "Lost", "summary": "Lost packet", "question_prompt": "Explain how Lost works based on the source material.", "question_answer": "Lost.", "difficulty": 1},'
-            '{"name": "Selective Repeat", "summary": "Receivers buffer out-of-order packets.", "question_prompt": "How does Selective Repeat handle out-of-order packets?", "question_answer": "It buffers them and ACKs individually.", "difficulty": 3},'
-            '{"name": "selective repeat", "summary": "Duplicate", "question_prompt": "What is selective repeat?", "question_answer": "ARQ protocol.", "difficulty": 3}'
-            ']'
+        content=json.dumps(
+            [
+                {
+                    "name": "Lost",
+                    "summary": "Lost packet",
+                    "question_prompt": "Explain how Lost works based on the source material.",
+                    "question_answer": "Lost.",
+                    "difficulty": 1,
+                },
+                {
+                    "name": "Selective Repeat",
+                    "summary": "Receivers buffer out-of-order packets.",
+                    "question_prompt": ("How does Selective Repeat handle out-of-order packets?"),
+                    "question_answer": "It buffers them and ACKs individually.",
+                    "difficulty": 3,
+                },
+                {
+                    "name": "selective repeat",
+                    "summary": "Duplicate",
+                    "question_prompt": "What is selective repeat?",
+                    "question_answer": "ARQ protocol.",
+                    "difficulty": 3,
+                },
+            ]
         ),
     )
     passage = (
