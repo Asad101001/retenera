@@ -7,7 +7,7 @@ import time
 
 
 class RateLimitExceeded(Exception):
-    """Raised when a token bucket cannot satisfy a request immediately."""
+    """Raised when a token bucket cannot satisfy a request within timeout."""
 
 
 class TokenBucket:
@@ -30,3 +30,22 @@ class TokenBucket:
                 self._tokens -= tokens
                 return True
             return False
+
+    def acquire(self, tokens: float = 1.0, *, timeout: float = 10.0) -> bool:
+        """Wait up to *timeout* seconds for *tokens* to become available."""
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            with self._lock:
+                now = time.monotonic()
+                elapsed = max(0.0, now - self._last)
+                self._tokens = min(self.capacity, self._tokens + elapsed * self.rate)
+                self._last = now
+                if self._tokens >= tokens:
+                    self._tokens -= tokens
+                    return True
+                deficit = tokens - self._tokens
+                wait = deficit / self.rate
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            time.sleep(min(wait, remaining, 0.5))

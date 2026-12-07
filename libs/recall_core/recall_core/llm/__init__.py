@@ -215,7 +215,7 @@ class LLMGateway:
             if not breaker.allow_request():
                 errors.append(f"{provider.name}: {CircuitOpenError.__name__}")
                 continue
-            if not bucket.try_acquire(1.0):
+            if not bucket.acquire(1.0, timeout=10.0):
                 errors.append(f"{provider.name}: {RateLimitExceeded.__name__}")
                 continue
             try:
