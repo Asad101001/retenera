@@ -1,13 +1,10 @@
-"""Sentence-aware text chunking with configurable token-budget and overlap.
+"""Page-aware sentence chunking with exact document char offsets and word budgets.
 
-Strategy
---------
-1. Split each page on paragraph boundaries (blank lines).
-2. If any paragraph exceeds *max_words*, split it on sentence boundaries
-   (or fixed word windows if a single sentence is still too long).
-3. Accumulate segments until the word budget is reached.
-4. When a chunk overflows, emit it and start a new one seeded with the
-   last *overlap_words* words from the previous chunk.
+Guarantees
+----------
+- Chunks never cross page boundaries so ``page_num`` is always exact.
+- ``char_start`` and ``char_end`` are exact character offsets in ``"\\f".join(pages)``.
+- Overlap is bounded so total words in each chunk stay within ``max_words``.
 """
 
 from __future__ import annotations
@@ -19,58 +16,86 @@ from dataclasses import dataclass
 @dataclass(slots=True)
 class Chunk:
     seq: int
-    page_num: int  # 1-based
-    char_start: int  # offset inside full document text (pages joined by \f)
+    page_num: int  # 1-based exact page number
+    char_start: int  # exact offset inside "\f".join(pages)
     char_end: int
     text: str
 
 
-def _word_count(text: str) -> int:
-    return len(text.split())
+@dataclass(slots=True)
+class _Span:
+    text: str
+    start: int
+    end: int
 
 
-def _split_oversized(text: str, max_words: int, base_offset: int) -> list[tuple[str, int]]:
-    """Split a paragraph larger than *max_words* into smaller (segment, offset) pieces."""
-    if _word_count(text) <= max_words:
-        return [(text, base_offset)]
+def _word_spans(text: str, base_offset: int) -> list[_Span]:
+    return [
+        _Span(text=m.group(0), start=base_offset + m.start(), end=base_offset + m.end())
+        for m in re.finditer(r"\S+", text)
+    ]
 
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
-    if len(sentences) <= 1:
-        words = text.split()
-        pieces: list[tuple[str, int]] = []
-        step = max(1, max_words)
-        offset = base_offset
-        for i in range(0, len(words), step):
-            seg = " ".join(words[i : i + step])
-            pieces.append((seg, offset))
-            offset += len(seg) + 1
-        return pieces
 
-    pieces = []
-    buf: list[str] = []
-    buf_words = 0
-    offset = base_offset
-    for sent in sentences:
-        sw = _word_count(sent)
-        if sw > max_words:
-            if buf:
-                seg = " ".join(buf)
-                pieces.append((seg, offset))
-                offset += len(seg) + 1
-                buf, buf_words = [], 0
-            pieces.extend(_split_oversized(sent, max_words, offset))
-            offset += len(sent) + 1
+def _paragraph_spans(page_text: str, page_offset: int) -> list[_Span]:
+    """Return non-empty paragraph spans with exact offsets inside the document."""
+    spans: list[_Span] = []
+    pos = 0
+    for part in re.split(r"(\n{2,})", page_text):
+        part_len = len(part)
+        if not part or part.isspace():
+            pos += part_len
             continue
-        if buf_words + sw > max_words and buf:
-            seg = " ".join(buf)
-            pieces.append((seg, offset))
-            offset += len(seg) + 1
-            buf, buf_words = [], 0
-        buf.append(sent)
-        buf_words += sw
-    if buf:
-        pieces.append((" ".join(buf), offset))
-    return pieces
+        leading = len(part) - len(part.lstrip())
+        trailing = len(part) - len(part.rstrip())
+        start = page_offset + pos + leading
+        end = page_offset + pos + part_len - trailing
+        spans.append(_Span(text=page_text[pos + leading : pos + part_len - trailing], start=start, end=end))
+        pos += part_len
+    return spans
+
+
+def _segment_spans(span: _Span, max_words: int) -> list[_Span]:
+    """Split a paragraph span on sentences or fixed word windows without exceeding max_words."""
+    words = _word_spans(span.text, span.start)
+    if len(words) <= max_words:
+        return [span]
+
+    # Split on sentence boundaries inside span.text
+    sent_breaks = [m.end() for m in re.finditer(r"(?<=[.!?])\s+", span.text)]
+    boundaries = [0, *sent_breaks, len(span.text)]
+    sentences: list[_Span] = []
+    for a, b in zip(boundaries, boundaries[1:], strict=True):
+        seg_raw = span.text[a:b]
+        if not seg_raw.strip():
+            continue
+        lead = len(seg_raw) - len(seg_raw.lstrip())
+        trail = len(seg_raw) - len(seg_raw.rstrip())
+        sentences.append(
+            _Span(
+                text=seg_raw.strip(),
+                start=span.start + a + lead,
+                end=span.start + b - trail,
+            )
+        )
+
+    out: list[_Span] = []
+    for sent in sentences:
+        sw = _word_spans(sent.text, sent.start)
+        if len(sw) <= max_words:
+            out.append(sent)
+        else:
+            for i in range(0, len(sw), max(1, max_words)):
+                window = sw[i : i + max(1, max_words)]
+                w_start = window[0].start
+                w_end = window[-1].end
+                out.append(
+                    _Span(
+                        text=span.text[w_start - span.start : w_end - span.start],
+                        start=w_start,
+                        end=w_end,
+                    )
+                )
+    return out
 
 
 def chunk_pages(
@@ -78,67 +103,55 @@ def chunk_pages(
     max_words: int = 400,
     overlap_words: int = 50,
 ) -> list[Chunk]:
-    """Split a list of page strings into overlapping :class:`Chunk` objects."""
+    """Split pages into per-page overlapping :class:`Chunk` objects with exact offsets."""
     if not pages:
         return []
 
-    paragraphs: list[tuple[int, str, int]] = []
-    doc_offset = 0
-    for page_idx, page_text in enumerate(pages):
-        page_num = page_idx + 1
-        for para in re.split(r"\n{2,}", page_text):
-            para = para.strip()
-            if not para:
-                doc_offset += 1
-                continue
-            for seg, seg_offset in _split_oversized(para, max_words, doc_offset):
-                paragraphs.append((page_num, seg, seg_offset))
-            doc_offset += len(para) + 1
-        doc_offset += 1
-
-    if not paragraphs:
-        return []
+    max_words = max(1, max_words)
+    overlap_words = max(0, min(overlap_words, max_words - 1))
 
     chunks: list[Chunk] = []
     seq = 0
-    current_paras: list[tuple[int, str, int]] = []
-    current_words = 0
-    seed_tail = ""
+    doc_offset = 0
 
-    def _emit() -> None:
-        nonlocal seq, seed_tail
-        if not current_paras:
-            return
-        text = " ".join(p for _, p, _ in current_paras).strip()
-        if not text:
-            return
-        page_num = current_paras[0][0]
-        char_start = current_paras[0][2]
-        char_end = current_paras[-1][2] + len(current_paras[-1][1])
-        chunks.append(
-            Chunk(
-                seq=seq,
-                page_num=page_num,
-                char_start=char_start,
-                char_end=char_end,
-                text=text,
-            )
-        )
-        seq += 1
-        words = text.split()
-        seed_tail = " ".join(words[-overlap_words:]) if len(words) > overlap_words else text
+    for page_idx, page_text in enumerate(pages):
+        page_num = page_idx + 1
+        para_spans = _paragraph_spans(page_text, doc_offset)
+        segments: list[_Span] = []
+        for p in para_spans:
+            segments.extend(_segment_spans(p, max_words))
 
-    for page_num, para, char_start in paragraphs:
-        para_words = _word_count(para)
-        if current_words + para_words > max_words and current_paras:
-            _emit()
-            current_paras = []
-            current_words = 0
-            if seed_tail:
-                current_paras.append((page_num, seed_tail, char_start))
-                current_words = _word_count(seed_tail)
-        current_paras.append((page_num, para, char_start))
-        current_words += para_words
+        if segments:
+            cur_words: list[_Span] = []
+            for seg in segments:
+                seg_words = _word_spans(seg.text, seg.start)
+                if cur_words and len(cur_words) + len(seg_words) > max_words:
+                    chunks.append(
+                        Chunk(
+                            seq=seq,
+                            page_num=page_num,
+                            char_start=cur_words[0].start,
+                            char_end=cur_words[-1].end,
+                            text=" ".join(w.text for w in cur_words),
+                        )
+                    )
+                    seq += 1
+                    allowed_overlap = min(overlap_words, max(0, max_words - len(seg_words)))
+                    cur_words = cur_words[-allowed_overlap:] if allowed_overlap > 0 else []
+                cur_words.extend(seg_words)
 
-    _emit()
+            if cur_words:
+                chunks.append(
+                    Chunk(
+                        seq=seq,
+                        page_num=page_num,
+                        char_start=cur_words[0].start,
+                        char_end=cur_words[-1].end,
+                        text=" ".join(w.text for w in cur_words),
+                    )
+                )
+                seq += 1
+
+        doc_offset += len(page_text) + 1  # +1 for '\f' separator between pages
+
     return chunks

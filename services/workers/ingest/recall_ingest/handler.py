@@ -1,4 +1,4 @@
-"""Ingest event handler: UPLOADED -> EXTRACTED -> CHUNKED -> EMBEDDED."""
+"""Ingest event handler: UPLOADED -> EXTRACTED -> CHUNKED -> EMBEDDED / DLQ."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import cast
 from uuid import UUID
 
 import httpx
+from pydantic import BaseModel, ValidationError
 from redis import Redis
 from sqlalchemy import Connection, text
 
@@ -32,6 +33,10 @@ log = get_logger("recall.ingest")
 _ML_MAX_ATTEMPTS = 5
 _ML_BASE_DELAY = 2.0
 _ML_MAX_DELAY = 30.0
+
+
+class _EmbedPayload(BaseModel):
+    embeddings: list[list[float]]
 
 
 class IngestHandler:
@@ -99,7 +104,7 @@ class IngestHandler:
             )
 
     def on_document_extracted(self, conn: Connection, event: Event) -> None:
-        """Chunk the extracted text and trigger embedding."""
+        """Chunk the extracted text with page-exact boundaries and store chunks."""
         payload = DocumentExtracted.model_validate(event.payload)
         row = conn.execute(
             text("select status, text_key from documents where id = :id"),
@@ -155,18 +160,34 @@ class IngestHandler:
                 ),
             )
 
-    def on_document_chunked(self, conn: Connection, event: Event) -> None:
-        """Call ML service to embed chunks and store vectors."""
+    def prepare_chunked(
+        self, conn: Connection, event: Event
+    ) -> tuple[DocumentChunked, list[tuple[UUID, str]]] | None:
+        """Short TX 1: load chunks eligible for embedding before calling ML service."""
         payload = DocumentChunked.model_validate(event.payload)
+        doc = conn.execute(
+            text("select status from documents where id = :id"),
+            {"id": payload.document_id},
+        ).one_or_none()
+        if doc is not None and doc.status not in ("CHUNKED", "DLQ"):
+            return None
         rows = conn.execute(
             text("select id, seq, text from chunks where document_id = :doc_id order by seq"),
             {"doc_id": payload.document_id},
         ).fetchall()
         if not rows:
             log.warning("no_chunks_for_embedding", document_id=str(payload.document_id))
-            return
+            return None
+        return payload, [(r.id, str(r.text)) for r in rows]
 
-        texts = [r.text for r in rows]
+    def infer_chunked(
+        self, prepared: tuple[DocumentChunked, list[tuple[UUID, str]]] | None
+    ) -> tuple[DocumentChunked, list[tuple[UUID, str]], list[list[float]]] | None:
+        """External HTTP step (NO DB transaction open): embed all chunks via ML service."""
+        if prepared is None:
+            return None
+        payload, items = prepared
+        texts = [t for _, t in items]
         try:
             embeddings = retry_with_backoff(
                 self._call_embed,
@@ -174,21 +195,33 @@ class IngestHandler:
                 max_attempts=_ML_MAX_ATTEMPTS,
                 base_delay=_ML_BASE_DELAY,
                 max_delay=_ML_MAX_DELAY,
-                retryable=(httpx.HTTPError, OSError, RuntimeError),
+                retryable=(httpx.HTTPError, OSError, RuntimeError, ValueError, ValidationError),
             )
         except RetryExhausted as exc:
             raise DeadLetter(str(exc), attempts=_ML_MAX_ATTEMPTS) from exc
+        if len(embeddings) != len(items):
+            raise DeadLetter("embedding count mismatch", attempts=1)
+        return payload, items, embeddings
 
-        for row, vec in zip(rows, embeddings, strict=True):
+    def commit_chunked(
+        self,
+        conn: Connection,
+        event: Event,
+        inferred: tuple[DocumentChunked, list[tuple[UUID, str]], list[list[float]]] | None,
+    ) -> None:
+        """Short TX 2: write vectors and advance document to EMBEDDED."""
+        if inferred is None:
+            return
+        payload, items, embeddings = inferred
+        for (chunk_id, _), vec in zip(items, embeddings, strict=True):
             conn.execute(
                 text("update chunks set embedding = cast(:vec as vector) where id = :id"),
-                {"vec": self._pg_vector(vec), "id": row.id},
+                {"vec": self._pg_vector(vec), "id": chunk_id},
             )
-
         updated = conn.execute(
             text(
-                "update documents set status = 'EMBEDDED', updated_at = now() "
-                "where id = :id and status = 'CHUNKED'"
+                "update documents set status = 'EMBEDDED', error = null, updated_at = now() "
+                "where id = :id and status in ('CHUNKED', 'DLQ')"
             ),
             {"id": payload.document_id},
         ).rowcount
@@ -198,19 +231,27 @@ class IngestHandler:
                 make_event(
                     DocumentEmbedded(
                         document_id=payload.document_id,
-                        chunk_count=len(rows),
+                        chunk_count=len(items),
                     ),
                     user_id=event.user_id,
                 ),
             )
 
+    def on_document_chunked(self, conn: Connection, event: Event) -> None:
+        """Direct single-connection entry point (used in unit/mock tests)."""
+        prep = self.prepare_chunked(conn, event)
+        inferred = self.infer_chunked(prep)
+        self.commit_chunked(conn, event, inferred)
+
     def _call_embed(self, texts: list[str]) -> list[list[float]]:
-        """POST /embed to ML service, returning embeddings list."""
+        """POST /embed to ML service, returning validated embeddings list."""
         with httpx.Client(base_url=self.ml_base_url, timeout=60.0) as client:
             resp = client.post("/embed", json={"texts": texts})
             resp.raise_for_status()
-            data = resp.json()
-            return cast(list[list[float]], data["embeddings"])
+            parsed = _EmbedPayload.model_validate(resp.json())
+            if len(parsed.embeddings) != len(texts):
+                raise ValueError(f"expected {len(texts)} embeddings, got {len(parsed.embeddings)}")
+            return cast(list[list[float]], parsed.embeddings)
 
     @staticmethod
     def _pg_vector(vec: list[float]) -> str:
@@ -249,8 +290,8 @@ class IngestHandler:
             return
         conn.execute(
             text(
-                "update documents set error = :error, updated_at = now() "
-                "where id = :id and status <> 'FAILED'"
+                "update documents set status = 'DLQ', error = :error, updated_at = now() "
+                "where id = :id and status not in ('EMBEDDED', 'FAILED')"
             ),
             {"error": f"dead-lettered: {error}"[:500], "id": raw_id},
         )

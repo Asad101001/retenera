@@ -1,6 +1,11 @@
 """Unit tests for the upgraded deterministic concept/prerequisite extractor."""
 
-from recall_analysis.extractor import extract_deterministic, has_prerequisite_cue
+from recall_analysis.extractor import (
+    canonical_concept_key,
+    extract_deterministic,
+    has_prerequisite_cue,
+    is_valid_concept_name,
+)
 
 
 def test_extracts_definition_concept_name() -> None:
@@ -28,3 +33,16 @@ def test_avoids_stopword_only_junk_names() -> None:
 def test_detects_prerequisite_cues() -> None:
     assert has_prerequisite_cue("Breadth-First Search requires a Queue data structure.") is True
     assert has_prerequisite_cue("Python lists support slicing.") is False
+
+
+def test_rejects_verbs_participles_and_common_words() -> None:
+    for bad in ("Lost", "Resend", "ACKed", "Different", "All", "Gives"):
+        assert is_valid_concept_name(bad) is False
+    for good in ("UDP", "Selective Repeat", "Checksum", "SNMP"):
+        assert is_valid_concept_name(good) is True
+
+
+def test_canonical_concept_key_deduplicates_variants() -> None:
+    assert canonical_concept_key("UDP") == canonical_concept_key("udp")
+    assert canonical_concept_key("Datagrams") == canonical_concept_key("Datagram")
+    assert canonical_concept_key("UDP") != canonical_concept_key("TCP")

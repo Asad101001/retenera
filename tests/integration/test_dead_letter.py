@@ -82,7 +82,7 @@ def test_dead_lettered_event_can_be_replayed_and_then_succeeds(
     assert _scalar(engine, "select count(*) from processed_events") == 0
     status = _scalar(engine, "select status from documents where id = :d", d=doc_id)
     error = str(_scalar(engine, "select error from documents where id = :d", d=doc_id))
-    assert status == "CHUNKED"
+    assert status == "DLQ"
     assert error.startswith("dead-lettered:")
 
     state["ml_up"] = True

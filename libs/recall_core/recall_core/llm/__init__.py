@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import random
+import re
+import time
 from typing import Protocol, cast
 
 import httpx
@@ -22,6 +25,47 @@ class LLMUnavailableError(Exception):
     """Raised when all LLM providers are unavailable or rate-limited."""
 
 
+class LLMRateLimitError(RuntimeError):
+    """Raised when an LLM provider returns HTTP 429."""
+
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _parse_retry_after(headers: httpx.Headers) -> float | None:
+    raw = headers.get("retry-after")
+    if raw:
+        try:
+            return max(0.0, float(raw.strip()))
+        except ValueError:
+            pass
+    for key in ("x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
+        val = headers.get(key)
+        if not val:
+            continue
+        total = 0.0
+        matched = False
+        for num, unit in re.findall(r"(\d+(?:\.\d+)?)(ms|s|m|h)", val.strip()):
+            matched = True
+            v = float(num)
+            if unit == "ms":
+                total += v / 1000.0
+            elif unit == "s":
+                total += v
+            elif unit == "m":
+                total += v * 60.0
+            elif unit == "h":
+                total += v * 3600.0
+        if matched:
+            return total
+        try:
+            return max(0.0, float(val.strip()))
+        except ValueError:
+            pass
+    return None
+
+
 class LLMResponse(BaseModel):
     provider: str
     model: str
@@ -37,10 +81,19 @@ class LLMProvider(Protocol):
 class GroqProvider:
     name = "groq"
 
-    def __init__(self, api_key: str, model: str = "llama-3.3-70b-versatile", timeout: float = 30.0):
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "llama-3.3-70b-versatile",
+        timeout: float = 30.0,
+        max_retries: int = 2,
+        max_inline_wait: float = 8.0,
+    ):
         self.api_key = api_key
         self.model = model
         self.timeout = timeout
+        self.max_retries = max_retries
+        self.max_inline_wait = max_inline_wait
 
     def generate(self, prompt: str, *, system: str = "", max_tokens: int = 1024) -> LLMResponse:
         if not self.api_key:
@@ -49,16 +102,54 @@ class GroqProvider:
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
+        last_exc: Exception | None = None
         with httpx.Client(timeout=self.timeout) as client:
-            resp = client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}"},
-                json={"model": self.model, "messages": messages, "max_tokens": max_tokens},
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            text = cast(str, data["choices"][0]["message"]["content"])
-            return LLMResponse(provider=self.name, model=self.model, content=text)
+            for attempt in range(self.max_retries + 1):
+                try:
+                    resp = client.post(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {self.api_key}"},
+                        json={
+                            "model": self.model,
+                            "messages": messages,
+                            "max_tokens": max_tokens,
+                            "temperature": 0.2,
+                        },
+                    )
+                except httpx.TransportError as exc:
+                    last_exc = exc
+                    if attempt >= self.max_retries:
+                        raise
+                    time.sleep(min(self.max_inline_wait, 0.5 * (2**attempt) + random.uniform(0, 0.25)))
+                    continue
+
+                if resp.status_code == 429:
+                    retry_after = _parse_retry_after(resp.headers)
+                    err = LLMRateLimitError(
+                        f"Groq HTTP 429 rate limited (retry_after={retry_after})",
+                        retry_after=retry_after,
+                    )
+                    if retry_after is not None and retry_after > self.max_inline_wait:
+                        raise err
+                    if attempt >= self.max_retries:
+                        raise err
+                    wait = (
+                        retry_after
+                        if retry_after is not None
+                        else min(self.max_inline_wait, (1.5 * (2**attempt)) + random.uniform(0, 0.5))
+                    )
+                    time.sleep(max(0.0, min(wait, self.max_inline_wait)))
+                    continue
+
+                if resp.status_code >= 500 and attempt < self.max_retries:
+                    time.sleep(min(self.max_inline_wait, 0.5 * (2**attempt) + random.uniform(0, 0.25)))
+                    continue
+
+                resp.raise_for_status()
+                data = resp.json()
+                text = cast(str, data["choices"][0]["message"]["content"])
+                return LLMResponse(provider=self.name, model=self.model, content=text)
+        raise RuntimeError(f"Groq request failed: {last_exc}")
 
 
 class GeminiProvider:
@@ -105,7 +196,7 @@ class LLMGateway:
         self.providers = providers
         self.breakers = breakers or {p.name: CircuitBreaker(p.name) for p in providers}
         self.buckets = buckets or {
-            p.name: TokenBucket(rate_per_second=0.5, capacity=10.0) for p in providers
+            p.name: TokenBucket(rate_per_second=0.4, capacity=2.0) for p in providers
         }
         self.redis = redis
 
@@ -131,6 +222,11 @@ class LLMGateway:
                 resp = provider.generate(prompt, system=system, max_tokens=max_tokens)
                 breaker.record_success()
                 return resp
+            except LLMRateLimitError as exc:
+                cooldown = exc.retry_after if exc.retry_after is not None else breaker.recovery_timeout
+                breaker.trip(cooldown)
+                errors.append(f"{provider.name}: {exc}")
+                log.warning("llm_provider_rate_limited", provider=provider.name, cooldown=cooldown)
             except Exception as exc:
                 breaker.record_failure()
                 errors.append(f"{provider.name}: {exc}")

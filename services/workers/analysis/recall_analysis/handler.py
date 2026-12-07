@@ -6,7 +6,11 @@ from uuid import UUID
 
 from sqlalchemy import Connection, text
 
-from recall_analysis.extractor import extract_with_llm, has_prerequisite_cue
+from recall_analysis.extractor import (
+    canonical_concept_key,
+    extract_with_llm,
+    has_prerequisite_cue,
+)
 from recall_core.events import (
     DocumentEmbedded,
     DocumentKnowledgeExtracted,
@@ -35,6 +39,7 @@ class AnalysisHandler:
             return
 
         concept_chunks: list[tuple[UUID, UUID, bool]] = []
+        seen_concepts: dict[str, tuple[UUID, str]] = {}
         question_count = 0
 
         for row in rows:
@@ -45,39 +50,54 @@ class AnalysisHandler:
             )
             prereq_cue = has_prerequisite_cue(row.text)
             for item in extracted:
-                cid = conn.execute(
-                    text(
-                        "insert into concepts "
-                        "(user_id, name, summary, source_document_id, source_chunk_id) "
-                        "values (:u, :name, :summary, :doc_id, :chunk_id) "
-                        "on conflict (user_id, name) do update set summary = excluded.summary "
-                        "returning id"
-                    ),
-                    {
-                        "u": event.user_id,
-                        "name": item.name,
-                        "summary": item.summary,
-                        "doc_id": payload.document_id,
-                        "chunk_id": row.id,
-                    },
-                ).scalar_one()
+                key = canonical_concept_key(item.name)
+                if not key:
+                    continue
+                if key in seen_concepts:
+                    cid, _ = seen_concepts[key]
+                else:
+                    cid = conn.execute(
+                        text(
+                            "insert into concepts "
+                            "(user_id, name, summary, source_document_id, source_chunk_id) "
+                            "values (:u, :name, :summary, :doc_id, :chunk_id) "
+                            "on conflict (user_id, name) do update set summary = excluded.summary "
+                            "returning id"
+                        ),
+                        {
+                            "u": event.user_id,
+                            "name": item.name,
+                            "summary": item.summary,
+                            "doc_id": payload.document_id,
+                            "chunk_id": row.id,
+                        },
+                    ).scalar_one()
+                    seen_concepts[key] = (cid, item.name)
                 concept_chunks.append((cid, row.id, prereq_cue))
-                conn.execute(
+                existing_q = conn.execute(
                     text(
-                        "insert into questions "
-                        "(user_id, concept_id, chunk_id, prompt, answer, difficulty) "
-                        "values (:u, :cid, :chunk_id, :prompt, :answer, :diff)"
+                        "select 1 from questions "
+                        "where user_id = :u and concept_id = :cid and chunk_id = :chunk_id"
                     ),
-                    {
-                        "u": event.user_id,
-                        "cid": cid,
-                        "chunk_id": row.id,
-                        "prompt": item.question_prompt,
-                        "answer": item.question_answer,
-                        "diff": item.difficulty,
-                    },
-                )
-                question_count += 1
+                    {"u": event.user_id, "cid": cid, "chunk_id": row.id},
+                ).first()
+                if existing_q is None:
+                    conn.execute(
+                        text(
+                            "insert into questions "
+                            "(user_id, concept_id, chunk_id, prompt, answer, difficulty) "
+                            "values (:u, :cid, :chunk_id, :prompt, :answer, :diff)"
+                        ),
+                        {
+                            "u": event.user_id,
+                            "cid": cid,
+                            "chunk_id": row.id,
+                            "prompt": item.question_prompt,
+                            "answer": item.question_answer,
+                            "diff": item.difficulty,
+                        },
+                    )
+                    question_count += 1
 
         # Link consecutive concepts with evidence chunk and confidence.
         for (prev_id, chunk_id, _), (next_id, _, next_prereq) in zip(

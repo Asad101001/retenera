@@ -4,10 +4,17 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 
 from recall_core.breaker import CircuitBreaker
-from recall_core.llm import DEFERRAL_STREAM, LLMGateway, LLMResponse, LLMUnavailableError
+from recall_core.llm import (
+    DEFERRAL_STREAM,
+    GroqProvider,
+    LLMGateway,
+    LLMResponse,
+    LLMUnavailableError,
+)
 
 
 class _StubProvider:
@@ -54,3 +61,38 @@ def test_gateway_skips_open_breaker_and_defers_when_all_fail() -> None:
     assert secondary.calls == 1
     redis.xadd.assert_called_once()
     assert redis.xadd.call_args.args[0] == DEFERRAL_STREAM
+
+
+def test_groq_provider_retries_429_using_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    def fake_post(self: httpx.Client, url: str, **kwargs: object) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        req = httpx.Request("POST", url)
+        if calls == 1:
+            return httpx.Response(429, headers={"Retry-After": "0.01"}, request=req)
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "[]"}}]},
+            request=req,
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    provider = GroqProvider(api_key="test-key", model="openai/gpt-oss-20b", max_retries=2)
+    resp = provider.generate("hello")
+    assert resp.content == "[]"
+    assert calls == 2
+
+
+def test_gateway_opens_breaker_immediately_on_long_429(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_post(self: httpx.Client, url: str, **kwargs: object) -> httpx.Response:
+        req = httpx.Request("POST", url)
+        return httpx.Response(429, headers={"Retry-After": "45"}, request=req)
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    provider = GroqProvider(api_key="test-key", model="openai/gpt-oss-20b", max_inline_wait=5.0)
+    gw = LLMGateway([provider])
+    with pytest.raises(LLMUnavailableError):
+        gw.generate("hello")
+    assert gw.breakers["groq"].allow_request() is False

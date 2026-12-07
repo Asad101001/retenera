@@ -21,6 +21,7 @@ x-app-env: &app-env
   N8N_HMAC_SECRET: ${N8N_HMAC_SECRET:-}
   ML_BASE_URL: http://ml:8001
   GROQ_API_KEY: ${GROQ_API_KEY:-}
+  GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
   INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-}
 
@@ -33,7 +34,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ../postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro

@@ -23,7 +23,7 @@ def _make_event(event_type: str, payload: dict[str, object]) -> MagicMock:
     return evt
 
 
-def _make_conn(status: str = "EXTRACTED", text_key: str = "text/doc.txt") -> MagicMock:
+def _make_conn(status: str = "CHUNKED", text_key: str = "text/doc.txt") -> MagicMock:
     row = MagicMock()
     row.status = status
     row.text_key = text_key
