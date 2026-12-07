@@ -38,8 +38,20 @@ def test_detects_prerequisite_cues() -> None:
 def test_rejects_verbs_participles_and_common_words() -> None:
     for bad in ("Lost", "Resend", "ACKed", "Different", "All", "Gives"):
         assert is_valid_concept_name(bad) is False
-    for good in ("UDP", "Selective Repeat", "Checksum", "SNMP"):
+    for good in (
+        "UDP",
+        "TCP",
+        "Ports",
+        "SNMP",
+        "Pipelining",
+        "Multiplexing",
+        "Datagram",
+        "Checksum",
+        "Selective Repeat",
+    ):
         assert is_valid_concept_name(good) is True
+    assert is_valid_concept_name("Sharding", trusted=True) is True
+    assert is_valid_concept_name("Sending") is False
 
 
 def test_canonical_concept_key_deduplicates_variants() -> None:

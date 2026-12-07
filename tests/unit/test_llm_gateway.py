@@ -96,3 +96,42 @@ def test_gateway_opens_breaker_immediately_on_long_429(monkeypatch: pytest.Monke
     with pytest.raises(LLMUnavailableError):
         gw.generate("hello")
     assert gw.breakers["groq"].allow_request() is False
+
+
+def test_groq_gpt_oss_request_reserves_reasoning_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_post(self: httpx.Client, url: str, **kwargs: object) -> httpx.Response:
+        seen.update(kwargs["json"])  # type: ignore[call-overload]
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "[]"}}]},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    GroqProvider(api_key="test-key", model="openai/gpt-oss-20b").generate("hi", max_tokens=800)
+    assert seen["reasoning_effort"] == "low"
+    assert seen["max_tokens"] == 800 + 1024
+
+    seen.clear()
+    GroqProvider(api_key="test-key", model="llama-3.3-70b-versatile").generate("hi", max_tokens=800)
+    assert "reasoning_effort" not in seen
+    assert seen["max_tokens"] == 800
+
+
+@pytest.mark.parametrize("message", [{"content": None}, {"content": "  "}, {}])
+def test_groq_empty_completion_is_a_provider_failure(
+    monkeypatch: pytest.MonkeyPatch, message: dict[str, object]
+) -> None:
+    def fake_post(self: httpx.Client, url: str, **kwargs: object) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": message, "finish_reason": "length"}]},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    gw = LLMGateway([GroqProvider(api_key="test-key", model="openai/gpt-oss-20b")])
+    with pytest.raises(LLMUnavailableError, match="empty completion"):
+        gw.generate("hello")

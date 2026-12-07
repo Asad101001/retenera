@@ -19,6 +19,7 @@ from recall_core.ratelimit import RateLimitExceeded, TokenBucket
 log = get_logger("recall.llm")
 
 DEFERRAL_STREAM = "deferral.events.llm"
+_REASONING_HEADROOM_TOKENS = 1024
 
 
 class LLMUnavailableError(Exception):
@@ -109,12 +110,7 @@ class GroqProvider:
                     resp = client.post(
                         "https://api.groq.com/openai/v1/chat/completions",
                         headers={"Authorization": f"Bearer {self.api_key}"},
-                        json={
-                            "model": self.model,
-                            "messages": messages,
-                            "max_tokens": max_tokens,
-                            "temperature": 0.2,
-                        },
+                        json=self._request_body(messages, max_tokens),
                     )
                 except httpx.TransportError as exc:
                     last_exc = exc
@@ -153,9 +149,28 @@ class GroqProvider:
 
                 resp.raise_for_status()
                 data = resp.json()
-                text = cast(str, data["choices"][0]["message"]["content"])
+                text = data["choices"][0]["message"].get("content")
+                if not isinstance(text, str) or not text.strip():
+                    finish = data["choices"][0].get("finish_reason")
+                    raise RuntimeError(
+                        f"Groq returned an empty completion (finish_reason={finish})"
+                    )
                 return LLMResponse(provider=self.name, model=self.model, content=text)
         raise RuntimeError(f"Groq request failed: {last_exc}")
+
+    def _request_body(self, messages: list[dict[str, str]], max_tokens: int) -> dict[str, object]:
+        body: dict[str, object] = {
+            "model": self.model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": 0.2,
+        }
+        if self.model.startswith("openai/gpt-oss"):
+            # Reasoning tokens count against max_tokens; without headroom the visible
+            # answer comes back empty or truncated.
+            body["reasoning_effort"] = "low"
+            body["max_tokens"] = max_tokens + _REASONING_HEADROOM_TOKENS
+        return body
 
 
 class GeminiProvider:

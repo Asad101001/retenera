@@ -41,18 +41,84 @@ def test_extract_with_llm_parses_json_response() -> None:
     assert items[0].difficulty == 2
 
 
-def test_extract_with_llm_falls_back_on_invalid_json() -> None:
+def _gateway(content: str) -> MagicMock:
     gateway = MagicMock()
     gateway.providers = [MagicMock()]
-    gateway.generate.return_value = LLMResponse(
-        provider="groq",
-        model="llama",
-        content="not valid json at all",
+    gateway.generate.return_value = LLMResponse(provider="groq", model="m", content=content)
+    return gateway
+
+
+_PASSAGE = (
+    "Selective Repeat retransmits only lost packets. Pipelining lets the sender transmit many "
+    "segments before an ACK. SNMP runs over UDP."
+)
+
+
+def test_invalid_llm_json_yields_no_concepts_instead_of_junk_fallback() -> None:
+    assert extract_with_llm(_PASSAGE, _gateway("not valid json at all")) == []
+
+
+def test_llm_with_no_valid_items_yields_no_concepts_instead_of_junk_fallback() -> None:
+    assert extract_with_llm(_PASSAGE, _gateway("[]")) == []
+    bad = json.dumps(
+        [{"name": "Lost", "question_prompt": "What is lost?", "question_answer": "Packets."}]
     )
-    text = "HNSW indexes speed up approximate nearest neighbor search in pgvector."
-    items = extract_with_llm(text, gateway)
-    assert len(items) == 1
-    assert items[0].question_answer == text
+    assert extract_with_llm(_PASSAGE, _gateway(bad)) == []
+
+
+def test_llm_json_wrapped_in_prose_or_object_is_parsed() -> None:
+    item = {
+        "name": "Pipelining",
+        "summary": "Send many segments before an ACK.",
+        "question_prompt": "What does Pipelining let the sender do?",
+        "question_answer": "Transmit many segments before an ACK.",
+    }
+    wrapped = f"Here you go: {json.dumps([item])} Done."
+    assert [c.name for c in extract_with_llm(_PASSAGE, _gateway(wrapped))] == ["Pipelining"]
+    obj = json.dumps({"concepts": [item]})
+    assert [c.name for c in extract_with_llm(_PASSAGE, _gateway(obj))] == ["Pipelining"]
+
+
+def test_llm_items_with_ungrounded_question_or_answer_are_rejected() -> None:
+    off_topic = {
+        "name": "Selective Repeat",
+        "summary": "s",
+        "question_prompt": "What colour is the sky on Mars?",
+        "question_answer": "Butterscotch dunes orbit quietly.",
+    }
+    generic = {
+        "name": "SNMP",
+        "summary": "s",
+        "question_prompt": "Explain how SNMP works.",
+        "question_answer": "SNMP runs over UDP.",
+    }
+    assert extract_with_llm(_PASSAGE, _gateway(json.dumps([off_topic, generic]))) == []
+
+
+def test_name_grounding_matches_whole_words_not_substrings() -> None:
+    item = {
+        "name": "Pipe",
+        "summary": "s",
+        "question_prompt": "What does Pipelining let the sender do?",
+        "question_answer": "Transmit many segments before an ACK.",
+    }
+    assert extract_with_llm(_PASSAGE, _gateway(json.dumps([item]))) == []
+
+
+def test_deterministic_fallback_does_not_invent_concepts_or_generic_questions() -> None:
+    text = (
+        "The packet was lost and then the sender decided to resend it again quickly. "
+        "Different paths give different delays."
+    )
+    assert extract_deterministic(text) == []
+
+
+def test_deterministic_questions_are_cloze_prompts_from_the_source() -> None:
+    text = "Lost packets are not retransmitted by UDP. Resend is handled by the application."
+    items = extract_deterministic(text)
+    assert [c.name for c in items] == ["UDP"]
+    assert "_____" in items[0].question_prompt
+    assert items[0].question_answer == "UDP"
 
 
 def test_extract_with_llm_propagates_llm_unavailable() -> None:

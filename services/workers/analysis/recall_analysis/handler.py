@@ -40,6 +40,12 @@ class AnalysisHandler:
 
         concept_chunks: list[tuple[UUID, UUID, bool]] = []
         seen_concepts: dict[str, tuple[UUID, str]] = {}
+        for existing in conn.execute(
+            text("select id, name from concepts where user_id = :u"), {"u": event.user_id}
+        ):
+            existing_key = canonical_concept_key(existing.name)
+            if existing_key:
+                seen_concepts.setdefault(existing_key, (existing.id, existing.name))
         question_count = 0
 
         for row in rows:
