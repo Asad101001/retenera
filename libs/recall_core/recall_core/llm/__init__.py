@@ -162,14 +162,14 @@ class GroqProvider:
         body: dict[str, object] = {
             "model": self.model,
             "messages": messages,
-            "max_tokens": max_tokens,
+            "max_completion_tokens": max_tokens,
             "temperature": 0.2,
         }
         if self.model.startswith("openai/gpt-oss"):
-            # Reasoning tokens count against max_tokens; without headroom the visible
+            # Reasoning tokens count against max_completion_tokens; without headroom the visible
             # answer comes back empty or truncated.
             body["reasoning_effort"] = "low"
-            body["max_tokens"] = max_tokens + _REASONING_HEADROOM_TOKENS
+            body["max_completion_tokens"] = max_tokens + _REASONING_HEADROOM_TOKENS
         return body
 
 

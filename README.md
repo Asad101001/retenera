@@ -11,7 +11,7 @@
 
 Collecting knowledge is not the same as retaining it. **Retenera** bridges ingestion and retention through a disciplined, event-driven architecture:
 
-1. **LLM Last**: Deterministic code handles extraction, chunking, hybrid retrieval, SM-2 scheduling, and candidate generation. LLMs only assist with concept/quiz authoring and gracefully fall back when unavailable.
+1. **LLM Last**: Deterministic code handles extraction, chunking, hybrid retrieval, SM-2 scheduling, and candidate generation. LLMs only assist with concept/quiz authoring. If a provider is configured but unavailable, analysis events are retried and then dead-lettered rather than storing low-quality output; deterministic extraction is used only when no provider is configured.
 2. **Degrade, Do Not Die**: Search, ingestion, scheduling, and tracking work with zero LLM access; retrieval falls back to Postgres full-text search if the ML service is unreachable.
 3. **Closed Action Space**: The agent only proposes and executes typed actions (`review_concept`, `generate_quiz`, `schedule_session`, `request_material`) with Tier 0 (pre-authorized) and Tier 1 (human approval) gating.
 4. **Events as Source of Truth**: State transitions and outbox events share an ACID transaction; Redis Streams consumer groups provide at-least-once delivery with `processed_events` idempotency and dead-letter replay.

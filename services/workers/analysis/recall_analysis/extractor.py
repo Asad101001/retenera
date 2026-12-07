@@ -277,7 +277,9 @@ _GENERIC_Q_RE = re.compile(
 )
 _PROPER_NOUN = re.compile(r"\b[A-Z][a-z][A-Za-z0-9-]{2,}\b")
 _SENTENCE_END = (".", "!", "?", ":", ";")
-_ANSWER_MIN_OVERLAP = 0.4
+_ANSWER_MIN_OVERLAP = 0.5
+_ANSWER_MIN_NEW_TERMS = 2
+_SUMMARY_MIN_OVERLAP = 0.5
 
 
 @dataclass(slots=True)
@@ -287,6 +289,8 @@ class ExtractedConcept:
     question_prompt: str
     question_answer: str
     difficulty: int = 3
+    grounded: bool = False
+    grounding_detail: str = ""
 
 
 def canonical_concept_key(name: str) -> str:
@@ -341,30 +345,47 @@ def _clean_phrase(phrase: str) -> str:
     return candidate if is_valid_concept_name(candidate) else ""
 
 
+def _stem(token: str) -> str:
+    for suffix in ("ing", "ed", "es", "s", "ly"):
+        if token.endswith(suffix) and len(token) - len(suffix) >= 4:
+            return token[: -len(suffix)]
+    return token
+
+
 def _stems(text: str) -> set[str]:
-    return {t[:5] for t in re.findall(r"[a-z0-9]{3,}", text.lower()) if t not in _STOPWORDS}
+    return {_stem(t) for t in re.findall(r"[a-z0-9]{3,}", text.lower()) if t not in _STOPWORDS}
 
 
-def _is_grounded_in_text(item: ExtractedConcept, source_text: str) -> bool:
-    """Concept, question and answer must all be traceable to the source passage."""
+def _grounding_detail(item: ExtractedConcept, source_text: str) -> str | None:
+    """Return a short provenance note if name, question and answer trace to the source.
+
+    The answer must overlap the source and carry at least two content words beyond the
+    concept name, so "What is UDP?" / "UDP" is rejected.
+    """
     src_tokens = set(re.findall(r"[a-z0-9]+", source_text.lower()))
     name_tokens = [t for t in re.findall(r"[a-z0-9]{2,}", item.name.lower()) if t not in _STOPWORDS]
     if not name_tokens:
-        return False
+        return None
     for tok in name_tokens:
         if (
             tok not in src_tokens
             and tok.rstrip("s") not in src_tokens
             and f"{tok}s" not in src_tokens
         ):
-            return False
+            return None
     src_stems = _stems(source_text)
     if not _stems(item.question_prompt) & src_stems:
-        return False
+        return None
     answer_stems = _stems(item.question_answer)
     if not answer_stems:
-        return False
-    return len(answer_stems & src_stems) / len(answer_stems) >= _ANSWER_MIN_OVERLAP
+        return None
+    overlap = len(answer_stems & src_stems) / len(answer_stems)
+    if overlap < _ANSWER_MIN_OVERLAP:
+        return None
+    name_stems = {_stem(t) for t in name_tokens}
+    if len(answer_stems - name_stems) < _ANSWER_MIN_NEW_TERMS:
+        return None
+    return f"name, question and answer matched source (answer overlap {overlap:.2f})"
 
 
 def _cloze_question(name: str, sentence: str) -> str | None:
@@ -416,6 +437,8 @@ def extract_deterministic(text: str, *, max_concepts: int = 3) -> list[Extracted
                 question_prompt=f"Define {name} and explain its purpose in this context.",
                 question_answer=sent,
                 difficulty=3,
+                grounded=True,
+                grounding_detail="deterministic: definition sentence from source",
             )
         )
         if len(concepts) >= max_concepts:
@@ -450,6 +473,8 @@ def extract_deterministic(text: str, *, max_concepts: int = 3) -> list[Extracted
                 question_prompt=question,
                 question_answer=name,
                 difficulty=3,
+                grounded=True,
+                grounding_detail="deterministic: cloze built from source sentence",
             )
         )
     return concepts
@@ -494,7 +519,6 @@ def extract_with_llm(
         prompt,
         system="You are a concise study-material extractor. Output valid JSON only.",
         max_tokens=800,
-        defer_context={"document_id": document_id, "task": "knowledge_extract"},
     )
     items = _parse_llm_items(resp.content)
     if items is None:
@@ -510,9 +534,18 @@ def extract_with_llm(
         if candidate is None or not key or key in seen_keys:
             rejected += 1
             continue
-        if not _is_grounded_in_text(candidate, text):
+        detail = _grounding_detail(candidate, text)
+        if detail is None:
             rejected += 1
             continue
+        candidate.grounded = True
+        candidate.grounding_detail = detail
+        summary_stems = _stems(candidate.summary)
+        if (
+            not summary_stems
+            or len(summary_stems & _stems(text)) / len(summary_stems) < _SUMMARY_MIN_OVERLAP
+        ):
+            candidate.summary = candidate.question_answer[:300]
         seen_keys.add(key)
         out.append(candidate)
     if rejected:

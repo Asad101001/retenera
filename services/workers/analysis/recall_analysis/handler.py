@@ -91,8 +91,10 @@ class AnalysisHandler:
                     conn.execute(
                         text(
                             "insert into questions "
-                            "(user_id, concept_id, chunk_id, prompt, answer, difficulty) "
-                            "values (:u, :cid, :chunk_id, :prompt, :answer, :diff)"
+                            "(user_id, concept_id, chunk_id, prompt, answer, difficulty, "
+                            "grounded, grounding_detail) "
+                            "values (:u, :cid, :chunk_id, :prompt, :answer, :diff, "
+                            ":grounded, :detail)"
                         ),
                         {
                             "u": event.user_id,
@@ -101,6 +103,8 @@ class AnalysisHandler:
                             "prompt": item.question_prompt,
                             "answer": item.question_answer,
                             "diff": item.difficulty,
+                            "grounded": item.grounded,
+                            "detail": item.grounding_detail,
                         },
                     )
                     question_count += 1

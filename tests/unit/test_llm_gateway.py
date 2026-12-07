@@ -112,12 +112,13 @@ def test_groq_gpt_oss_request_reserves_reasoning_budget(monkeypatch: pytest.Monk
     monkeypatch.setattr(httpx.Client, "post", fake_post)
     GroqProvider(api_key="test-key", model="openai/gpt-oss-20b").generate("hi", max_tokens=800)
     assert seen["reasoning_effort"] == "low"
-    assert seen["max_tokens"] == 800 + 1024
+    assert seen["max_completion_tokens"] == 800 + 1024
 
     seen.clear()
     GroqProvider(api_key="test-key", model="llama-3.3-70b-versatile").generate("hi", max_tokens=800)
     assert "reasoning_effort" not in seen
-    assert seen["max_tokens"] == 800
+    assert seen["max_completion_tokens"] == 800
+    assert "max_tokens" not in seen
 
 
 @pytest.mark.parametrize("message", [{"content": None}, {"content": "  "}, {}])

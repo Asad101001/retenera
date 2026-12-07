@@ -168,3 +168,93 @@ def test_extract_with_llm_filters_junk_and_duplicates() -> None:
     items = extract_with_llm(passage, gateway, document_id="doc-2")
     assert len(items) == 1
     assert items[0].name == "Selective Repeat"
+
+
+def test_trivial_question_answer_pair_is_rejected() -> None:
+    item = {
+        "name": "UDP",
+        "summary": "s",
+        "question_prompt": "What is UDP?",
+        "question_answer": "UDP",
+    }
+    assert extract_with_llm(_PASSAGE, _gateway(json.dumps([item]))) == []
+
+
+def test_valid_llm_item_is_marked_grounded_and_ungrounded_summary_is_replaced() -> None:
+    item = {
+        "name": "Pipelining",
+        "summary": "Quantum entanglement of photonic lattices.",
+        "question_prompt": "What does Pipelining let the sender do?",
+        "question_answer": "Transmit many segments before an ACK.",
+    }
+    (concept,) = extract_with_llm(_PASSAGE, _gateway(json.dumps([item])))
+    assert concept.grounded is True
+    assert concept.grounding_detail
+    assert concept.summary == "Transmit many segments before an ACK."
+
+
+def test_analysis_does_not_write_deferral_records() -> None:
+    gateway = _gateway("[]")
+    extract_with_llm(_PASSAGE, gateway, document_id="doc-1")
+    assert "defer_context" not in gateway.generate.call_args.kwargs
+
+
+def test_handler_persists_grounding_fields() -> None:
+    from uuid import uuid4
+
+    from recall_analysis.handler import AnalysisHandler
+    from recall_core.events import DocumentEmbedded, make_event
+
+    class _Result:
+        def __init__(self, rows: list[object] | None = None, scalar: object = None) -> None:
+            self._rows = rows or []
+            self._scalar = scalar
+
+        def fetchall(self) -> list[object]:
+            return self._rows
+
+        def scalar_one(self) -> object:
+            return self._scalar
+
+        def first(self) -> object | None:
+            return None
+
+        def __iter__(self):  # type: ignore[no-untyped-def]
+            return iter(self._rows)
+
+    class _Row:
+        id = uuid4()
+        seq = 0
+        text = _PASSAGE
+
+    class _Conn:
+        def __init__(self) -> None:
+            self.question_params: list[dict[str, object]] = []
+
+        def execute(self, stmt: object, params: dict[str, object] | None = None) -> _Result:
+            sql = str(stmt)
+            if "from chunks" in sql:
+                return _Result([_Row()])
+            if "select id, name from concepts" in sql:
+                return _Result()
+            if "insert into concepts" in sql:
+                return _Result(scalar=uuid4())
+            if "insert into questions" in sql:
+                assert params is not None
+                self.question_params.append(params)
+            return _Result()
+
+    item = {
+        "name": "Pipelining",
+        "summary": "Send many segments before an ACK.",
+        "question_prompt": "What does Pipelining let the sender do?",
+        "question_answer": "Transmit many segments before an ACK.",
+    }
+    handler = AnalysisHandler(gateway=_gateway(json.dumps([item])))  # type: ignore[arg-type]
+    user = uuid4()
+    event = make_event(DocumentEmbedded(document_id=uuid4(), chunk_count=1), user_id=user)
+    conn = _Conn()
+    handler.on_document_embedded(conn, event)  # type: ignore[arg-type]
+    assert len(conn.question_params) == 1
+    assert conn.question_params[0]["grounded"] is True
+    assert conn.question_params[0]["detail"]
