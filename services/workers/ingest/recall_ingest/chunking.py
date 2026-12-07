@@ -3,7 +3,7 @@
 Guarantees
 ----------
 - Chunks never cross page boundaries so ``page_num`` is always exact.
-- ``char_start`` and ``char_end`` are exact character offsets in ``"\\f".join(pages)``.
+- ``char_start`` and ``char_end`` are exact character offsets in ``"\f".join(pages)``.
 - Overlap is bounded so total words in each chunk stay within ``max_words``.
 """
 
@@ -66,7 +66,7 @@ def _segment_spans(span: _Span, max_words: int) -> list[_Span]:
     sent_breaks = [m.end() for m in re.finditer(r"(?<=[.!?])\s+", span.text)]
     boundaries = [0, *sent_breaks, len(span.text)]
     sentences: list[_Span] = []
-    for a, b in zip(boundaries, boundaries[1:], strict=True):
+    for a, b in zip(boundaries, boundaries[1:], strict=False):
         seg_raw = span.text[a:b]
         if not seg_raw.strip():
             continue
@@ -138,9 +138,26 @@ def chunk_pages(
                         )
                     )
                     seq += 1
-                    allowed_overlap = min(overlap_words, max(0, max_words - len(seg_words)))
-                    cur_words = cur_words[-allowed_overlap:] if allowed_overlap > 0 else []
-                cur_words.extend(seg_words)
+                    cur_words = cur_words[-overlap_words:] if overlap_words > 0 else []
+
+                rem = seg_words
+                while rem:
+                    space = max_words - len(cur_words)
+                    if space <= 0:
+                        chunks.append(
+                            Chunk(
+                                seq=seq,
+                                page_num=page_num,
+                                char_start=cur_words[0].start,
+                                char_end=cur_words[-1].end,
+                                text=" ".join(w.text for w in cur_words),
+                            )
+                        )
+                        seq += 1
+                        cur_words = cur_words[-overlap_words:] if overlap_words > 0 else []
+                        space = max_words - len(cur_words)
+                    cur_words.extend(rem[:space])
+                    rem = rem[space:]
 
             if cur_words:
                 chunks.append(
