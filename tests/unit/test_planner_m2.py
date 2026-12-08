@@ -105,7 +105,7 @@ def test_poor_outcome_strategy_downweighted() -> None:
     )
     out = generate_candidates(conn, uuid4(), now, available_minutes=30)
     by_type = {c.action_type: c for c in out}
-    # Without downweighting, review_concept at 0.40 mastery has priority 0.72; with 0/8 outcomes it drops below 0.65
+    # Base priority at 0.40 mastery is 0.72; with 0/8 outcomes it drops below 0.65
     assert by_type["review_concept"].priority < 0.65
 
 
