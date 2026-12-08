@@ -1,4 +1,4 @@
-import signal
+﻿import signal
 import threading
 
 from recall_core.config import get_settings
@@ -17,7 +17,14 @@ def main() -> None:
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    relay = Relay(make_engine(cfg.database_url), make_redis(cfg.redis_url), cfg.relay_batch)
+    relay = Relay(
+        make_engine(cfg.database_url),
+        make_redis(cfg.redis_url),
+        cfg.relay_batch,
+        doc_ready_webhook_url=cfg.n8n_doc_ready_webhook_url,
+        hmac_secret=cfg.n8n_hmac_secret,
+        webhook_timeout_seconds=cfg.n8n_webhook_timeout_seconds,
+    )
     get_logger("recall.relay").info("relay_started")
     relay.run_forever(stop, cfg.relay_poll_seconds)
 

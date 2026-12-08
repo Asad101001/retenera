@@ -1,6 +1,9 @@
+﻿import hashlib
+import hmac
 import time
 from typing import Any
 
+import httpx
 from redis import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import Engine
@@ -13,11 +16,52 @@ from recall_core.outbox import claim_unsent, count_unsent, mark_sent
 log = get_logger("recall.relay")
 
 
+def sign_webhook_payload(secret: str, timestamp: str, raw_body: str) -> str:
+    digest = hmac.new(
+        secret.encode("utf-8"),
+        f"{timestamp}.{raw_body}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"sha256={digest}"
+
+
 class Relay:
-    def __init__(self, engine: Engine, redis_client: "Redis[str]", batch: int = 100) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        redis_client: "Redis[str]",
+        batch: int = 100,
+        *,
+        doc_ready_webhook_url: str | None = None,
+        hmac_secret: str = "",
+        webhook_timeout_seconds: float = 5.0,
+    ) -> None:
         self.engine = engine
         self.redis = redis_client
         self.batch = batch
+        self.doc_ready_webhook_url = doc_ready_webhook_url
+        self.hmac_secret = hmac_secret
+        self.webhook_timeout_seconds = webhook_timeout_seconds
+
+    def _dispatch_doc_ready_webhook(self, raw_body: str) -> None:
+        if not self.doc_ready_webhook_url:
+            return
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if self.hmac_secret:
+            ts = str(int(time.time()))
+            headers["x-recall-timestamp"] = ts
+            headers["x-recall-signature"] = sign_webhook_payload(self.hmac_secret, ts, raw_body)
+        try:
+            resp = httpx.post(
+                self.doc_ready_webhook_url,
+                content=raw_body.encode("utf-8"),
+                headers=headers,
+                timeout=self.webhook_timeout_seconds,
+            )
+            resp.raise_for_status()
+            log.info("n8n_doc_ready_webhook_sent", status_code=resp.status_code)
+        except Exception as exc:
+            log.warning("n8n_doc_ready_webhook_failed", error=str(exc))
 
     def publish_batch(self) -> int:
         with self.engine.begin() as conn:
@@ -31,6 +75,8 @@ class Relay:
             mark_sent(conn, [row.id for row in rows])
         for row in rows:
             OUTBOX_PUBLISHED.labels(row.event_type).inc()
+            if row.event_type == "document.extracted":
+                self._dispatch_doc_ready_webhook(row.body)
         log.info("outbox_published", count=len(rows))
         return len(rows)
 
