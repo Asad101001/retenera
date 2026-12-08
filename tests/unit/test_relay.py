@@ -20,7 +20,9 @@ class _FakeEngine:
         yield MagicMock()
 
 
-def test_relay_does_not_mark_sent_when_webhook_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_relay_marks_sent_and_publishes_even_when_webhook_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     row = OutboxRow(uuid4(), "events.document", "document.extracted", '{"payload":{}}')
     marked: list[list] = []
 
@@ -40,10 +42,11 @@ def test_relay_does_not_mark_sent_when_webhook_fails(monkeypatch: pytest.MonkeyP
         hmac_secret="test-secret",
     )
 
-    with pytest.raises(httpx.ConnectError):
-        r.publish_batch()
+    published = r.publish_batch()
 
-    assert marked == []
+    assert published == 1
+    assert marked == [[row.id]]
+    redis_mock.pipeline.return_value.execute.assert_called_once()
     redis_mock.pipeline.assert_not_called()
 
 
