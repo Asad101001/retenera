@@ -225,7 +225,7 @@ def generate_candidates(
                 estimated_minutes=est_mins,
                 reason=(
                     f"New concept '{row.name}' has 0 grounded questions yet; "
-                    f"~{est_mins} min to generate and prime __ACTIVE_RETENERA_LOW__ (weight {w:.2f}x)."
+                    f"~{est_mins} min to generate and prime active recall (weight {w:.2f}x)."
                 ),
             )
         )
