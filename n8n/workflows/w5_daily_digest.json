@@ -1,10 +1,10 @@
-{
+﻿{
   "name": "W5 - Daily Study Digest",
   "nodes": [
     {
       "parameters": {
         "rule": {
-          "interval": [{"field": "cronExpression", "expression": "0 8 * * *"}]
+          "interval": [{ "field": "cronExpression", "expression": "0 8 * * *" }]
         }
       },
       "id": "w5-cron",
@@ -26,20 +26,32 @@
     },
     {
       "parameters": {
-        "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
-        "text": "={{$json.summary_text}}"
+        "method": "POST",
+        "url": "={{ $env.NTFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Title", "value": "Retenera — Daily Study Digest" },
+            { "name": "Tags", "value": "books" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/plain",
+        "body": "={{ $json.summary_text }}",
+        "options": {}
       },
-      "id": "w5-telegram",
-      "name": "Send Telegram Digest",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
+      "id": "w5-ntfy",
+      "name": "Send ntfy Digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [720, 300]
     }
   ],
   "connections": {
-    "Daily 08:00 UTC": {"main": [[{"node": "Fetch Daily Digest", "type": "main", "index": 0}]]},
-    "Fetch Daily Digest": {"main": [[{"node": "Send Telegram Digest", "type": "main", "index": 0}]]}
+    "Daily 08:00 UTC": { "main": [[{ "node": "Fetch Daily Digest", "type": "main", "index": 0 }]] },
+    "Fetch Daily Digest": { "main": [[{ "node": "Send ntfy Digest", "type": "main", "index": 0 }]] }
   },
   "active": false,
-  "settings": {"executionOrder": "v1"}
+  "settings": { "executionOrder": "v1" }
 }

@@ -1,10 +1,10 @@
-{
+﻿{
   "name": "W4 - Agent Tier 1 Approvals (Interactive)",
   "nodes": [
     {
       "parameters": {
         "rule": {
-          "interval": [{"field": "minutes", "minutesInterval": 5}]
+          "interval": [{ "field": "minutes", "minutesInterval": 5 }]
         }
       },
       "id": "w4-cron",
@@ -26,28 +26,36 @@
     },
     {
       "parameters": {
-        "conditions": {
-          "number": [
-            {"value1": "={{$json.length || 0}}", "operation": "larger", "value2": 0}
-          ]
-        }
+        "jsCode": "const state = $getWorkflowStaticData('global');\nstate.notified = state.notified || {};\nconst now = Date.now();\nconst REMIND_INTERVAL_MS = 24 * 60 * 60 * 1000;\n\nconst items = $input.all().map(i => i.json).filter(x => x && x.id);\nconst activeIds = new Set(items.map(x => String(x.id)));\nfor (const oldId of Object.keys(state.notified)) {\n  if (!activeIds.has(oldId)) delete state.notified[oldId];\n}\n\nconst toNotify = [];\nfor (const item of items) {\n  const id = String(item.id);\n  const lastSent = state.notified[id] || 0;\n  if (now - lastSent >= REMIND_INTERVAL_MS) {\n    state.notified[id] = now;\n    toNotify.push({\n      json: {\n        ...item,\n        text: `Approval needed: ${item.action_type} (priority ${item.priority ?? 0}, action_id=${id}).`\n      }\n    });\n  }\n}\nreturn toNotify;"
       },
-      "id": "w4-has-pending",
-      "name": "Has Pending Actions",
-      "type": "n8n-nodes-base.if",
+      "id": "w4-dedup",
+      "name": "Deduplicate Notifications",
+      "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [720, 240]
     },
     {
       "parameters": {
-        "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
-        "text": "=Approval needed: {{$json.action_type}} (action_id={{$json.id}}). Reply via decision webhook with action_id and decision=approve|reject."
+        "method": "POST",
+        "url": "={{ $env.NTFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Title", "value": "Retenera — Approval Needed" },
+            { "name": "Tags", "value": "bell" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/plain",
+        "body": "={{ $json.text }}",
+        "options": {}
       },
       "id": "w4-notify",
-      "name": "Notify Telegram",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [960, 180]
+      "name": "Send ntfy Approval",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 240]
     },
     {
       "parameters": {
@@ -77,19 +85,11 @@
     }
   ],
   "connections": {
-    "Every 5 Minutes": {
-      "main": [[{"node": "Fetch Pending Approvals", "type": "main", "index": 0}]]
-    },
-    "Fetch Pending Approvals": {
-      "main": [[{"node": "Has Pending Actions", "type": "main", "index": 0}]]
-    },
-    "Has Pending Actions": {
-      "main": [[{"node": "Notify Telegram", "type": "main", "index": 0}], []]
-    },
-    "Decision Callback Webhook": {
-      "main": [[{"node": "Forward Decision to API", "type": "main", "index": 0}]]
-    }
+    "Every 5 Minutes": { "main": [[{ "node": "Fetch Pending Approvals", "type": "main", "index": 0 }]] },
+    "Fetch Pending Approvals": { "main": [[{ "node": "Deduplicate Notifications", "type": "main", "index": 0 }]] },
+    "Deduplicate Notifications": { "main": [[{ "node": "Send ntfy Approval", "type": "main", "index": 0 }]] },
+    "Decision Callback Webhook": { "main": [[{ "node": "Forward Decision to API", "type": "main", "index": 0 }]] }
   },
   "active": false,
-  "settings": {"executionOrder": "v1"}
+  "settings": { "executionOrder": "v1" }
 }

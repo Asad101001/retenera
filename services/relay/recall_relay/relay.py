@@ -51,23 +51,23 @@ class Relay:
             ts = str(int(time.time()))
             headers["x-recall-timestamp"] = ts
             headers["x-recall-signature"] = sign_webhook_payload(self.hmac_secret, ts, raw_body)
-        try:
-            resp = httpx.post(
-                self.doc_ready_webhook_url,
-                content=raw_body.encode("utf-8"),
-                headers=headers,
-                timeout=self.webhook_timeout_seconds,
-            )
-            resp.raise_for_status()
-            log.info("n8n_doc_ready_webhook_sent", status_code=resp.status_code)
-        except Exception as exc:
-            log.warning("n8n_doc_ready_webhook_failed", error=str(exc))
+        resp = httpx.post(
+            self.doc_ready_webhook_url,
+            content=raw_body.encode("utf-8"),
+            headers=headers,
+            timeout=self.webhook_timeout_seconds,
+        )
+        resp.raise_for_status()
+        log.info("n8n_doc_ready_webhook_sent", status_code=resp.status_code)
 
     def publish_batch(self) -> int:
         with self.engine.begin() as conn:
             rows = claim_unsent(conn, self.batch)
             if not rows:
                 return 0
+            for row in rows:
+                if row.event_type == "document.extracted":
+                    self._dispatch_doc_ready_webhook(row.body)
             pipe = self.redis.pipeline(transaction=False)
             for row in rows:
                 pipe.xadd(row.stream, {"event": row.body})
@@ -75,8 +75,6 @@ class Relay:
             mark_sent(conn, [row.id for row in rows])
         for row in rows:
             OUTBOX_PUBLISHED.labels(row.event_type).inc()
-            if row.event_type == "document.extracted":
-                self._dispatch_doc_ready_webhook(row.body)
         log.info("outbox_published", count=len(rows))
         return len(rows)
 
@@ -91,6 +89,6 @@ class Relay:
                     last_gauge = time.monotonic()
                 if published == 0:
                     stop.wait(poll_seconds)
-            except (RedisError, SQLAlchemyError) as exc:
-                log.warning("relay_dependency_unavailable", error=str(exc))
+            except (RedisError, SQLAlchemyError, httpx.HTTPError) as exc:
+                log.warning("relay_delivery_retry_scheduled", error=str(exc))
                 stop.wait(1.0)

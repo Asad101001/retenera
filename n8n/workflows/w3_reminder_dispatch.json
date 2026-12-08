@@ -1,25 +1,17 @@
-{
+﻿{
   "name": "W3 Reminder Dispatch",
   "nodes": [
     {
       "parameters": {
         "rule": {
-          "interval": [
-            {
-              "field": "minutes",
-              "minutesInterval": 5
-            }
-          ]
+          "interval": [{ "field": "minutes", "minutesInterval": 5 }]
         }
       },
       "id": "w3-schedule",
       "name": "Every 5 Minutes",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [
-        240,
-        300
-      ]
+      "position": [240, 300]
     },
     {
       "parameters": {
@@ -29,10 +21,7 @@
       "name": "Build 5-Minute Key",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [
-        480,
-        300
-      ]
+      "position": [480, 300]
     },
     {
       "parameters": {
@@ -40,12 +29,7 @@
         "url": "={{ $env.RECALL_API_URL }}/internal/ticks/reminders",
         "sendHeaders": true,
         "headerParameters": {
-          "parameters": [
-            {
-              "name": "x-recall-internal-token",
-              "value": "={{ $env.INTERNAL_API_TOKEN }}"
-            }
-          ]
+          "parameters": [{ "name": "x-recall-internal-token", "value": "={{ $env.INTERNAL_API_TOKEN }}" }]
         },
         "options": {},
         "sendBody": true,
@@ -56,10 +40,7 @@
       "name": "Run Reminder Tick",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [
-        720,
-        300
-      ]
+      "position": [720, 300]
     },
     {
       "parameters": {
@@ -67,12 +48,7 @@
         "url": "={{ $env.RECALL_API_URL }}/internal/reminders/pending",
         "sendHeaders": true,
         "headerParameters": {
-          "parameters": [
-            {
-              "name": "x-recall-internal-token",
-              "value": "={{ $env.INTERNAL_API_TOKEN }}"
-            }
-          ]
+          "parameters": [{ "name": "x-recall-internal-token", "value": "={{ $env.INTERNAL_API_TOKEN }}" }]
         },
         "options": {}
       },
@@ -80,31 +56,31 @@
       "name": "Get Pending Reminders",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [
-        960,
-        300
-      ]
+      "position": [960, 300]
     },
     {
       "parameters": {
-        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
-        "text": "={{ $json.text }}",
-        "additionalFields": {}
+        "method": "POST",
+        "url": "={{ $env.NTFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Title", "value": "Retenera — Study Reminder" },
+            { "name": "Tags", "value": "alarm_clock" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/plain",
+        "body": "={{ $json.text }}",
+        "options": {}
       },
-      "id": "w3-telegram",
-      "name": "Send Telegram Message",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        1200,
-        300
-      ],
-      "credentials": {
-        "telegramApi": {
-          "id": "recall-telegram-bot",
-          "name": "Recall Telegram Bot"
-        }
-      }
+      "id": "w3-ntfy",
+      "name": "Send ntfy Reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, 300],
+      "onError": "stopWorkflow"
     },
     {
       "parameters": {
@@ -112,12 +88,7 @@
         "url": "={{ $env.RECALL_API_URL }}/internal/reminders/{{ $('Get Pending Reminders').item.json.id }}/delivered",
         "sendHeaders": true,
         "headerParameters": {
-          "parameters": [
-            {
-              "name": "x-recall-internal-token",
-              "value": "={{ $env.INTERNAL_API_TOKEN }}"
-            }
-          ]
+          "parameters": [{ "name": "x-recall-internal-token", "value": "={{ $env.INTERNAL_API_TOKEN }}" }]
         },
         "options": {}
       },
@@ -125,76 +96,17 @@
       "name": "Mark Delivered",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [
-        1440,
-        300
-      ]
+      "position": [1440, 300]
     }
   ],
   "connections": {
-    "Every 5 Minutes": {
-      "main": [
-        [
-          {
-            "node": "Build 5-Minute Key",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Build 5-Minute Key": {
-      "main": [
-        [
-          {
-            "node": "Run Reminder Tick",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Run Reminder Tick": {
-      "main": [
-        [
-          {
-            "node": "Get Pending Reminders",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Get Pending Reminders": {
-      "main": [
-        [
-          {
-            "node": "Send Telegram Message",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Send Telegram Message": {
-      "main": [
-        [
-          {
-            "node": "Mark Delivered",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    }
+    "Every 5 Minutes": { "main": [[{ "node": "Build 5-Minute Key", "type": "main", "index": 0 }]] },
+    "Build 5-Minute Key": { "main": [[{ "node": "Run Reminder Tick", "type": "main", "index": 0 }]] },
+    "Run Reminder Tick": { "main": [[{ "node": "Get Pending Reminders", "type": "main", "index": 0 }]] },
+    "Get Pending Reminders": { "main": [[{ "node": "Send ntfy Reminder", "type": "main", "index": 0 }]] },
+    "Send ntfy Reminder": { "main": [[{ "node": "Mark Delivered", "type": "main", "index": 0 }]] }
   },
   "active": false,
-  "settings": {
-    "executionOrder": "v1"
-  },
-  "tags": [
-    {
-      "name": "recall-phase-5"
-    }
-  ]
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "recall-phase-5" }]
 }
