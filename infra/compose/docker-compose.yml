@@ -321,5 +321,4 @@ volumes:
   redis_data:
   minio_data:
   n8n_data:
-  grafana_data:
   models_cache:

@@ -3,11 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Retenera — Autonomous Study Overview</title>
+  <title>Retenera — Your Study Workspace</title>
   <script src="https://unpkg.com/htmx.org@2.0.4"></script>
   <style>
     :root {
-      --outer-lime: #d5f068;
       --obsidian: #18191c;
       --obsidian-soft: #23252a;
       --canvas: #e9ebee;
@@ -18,9 +17,8 @@
       --lavender: #bdb5fa;
       --lavender-soft: #eae7fe;
       --ink: #18191c;
-      --muted: #71757f;
+      --muted: #686d78;
       --border: #e2e4e9;
-      --danger: #e11d48;
     }
     * { box-sizing: border-box; }
     body {
@@ -30,794 +28,451 @@
       color: var(--ink);
       min-height: 100vh;
     }
-
-    /* App Shell: Obsidian Left Sidebar + Rounded Light Bento Canvas */
-    .app-shell {
-      display: grid;
-      grid-template-columns: 235px 1fr;
-      min-height: 100vh;
-      background: var(--obsidian);
-    }
-    @media (max-width: 960px) {
+    .app-shell { display: grid; grid-template-columns: 230px 1fr; min-height: 100vh; }
+    @media (max-width: 900px) {
       .app-shell { grid-template-columns: 1fr; }
-      .sidebar { flex-direction: row; flex-wrap: wrap; padding: 1rem; }
       .sidebar-promo { display: none; }
     }
-
-    /* Vertical Sidebar */
     .sidebar {
-      background: var(--obsidian);
-      color: #ffffff;
-      padding: 1.5rem 1rem;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 1.5rem;
+      background: var(--obsidian); color: #ffffff; padding: 1.5rem 1rem;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 1.5rem;
     }
     .brand {
-      display: flex;
-      align-items: center;
-      gap: 0.65rem;
-      padding: 0.25rem 0.65rem;
-      font-size: 1.25rem;
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      color: #ffffff;
-      text-decoration: none;
+      display: flex; align-items: center; gap: 0.65rem; padding: 0.25rem 0.65rem;
+      font-size: 1.25rem; font-weight: 800; letter-spacing: -0.03em;
+      color: #ffffff; text-decoration: none;
     }
     .brand-mark {
-      width: 28px;
-      height: 28px;
-      border-radius: 9px;
-      background: var(--lime);
-      color: var(--obsidian);
-      display: grid;
-      place-items: center;
-      font-weight: 900;
-      font-size: 0.95rem;
+      width: 30px; height: 30px; border-radius: 10px;
+      background: var(--lime); color: var(--obsidian);
+      display: grid; place-items: center; font-weight: 900;
     }
-    .nav-list {
-      display: flex;
-      flex-direction: column;
-      gap: 0.35rem;
-      margin-top: 1.25rem;
-    }
-    .nav-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0.72rem 0.95rem;
-      border-radius: 999px;
-      color: #a1a5b0;
-      text-decoration: none;
-      font-size: 0.88rem;
-      font-weight: 500;
+    .nav-list { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 1.5rem; }
+    .nav-btn {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0.78rem 1rem; border-radius: 999px;
+      color: #a4a8b3; text-decoration: none; font-size: 0.9rem; font-weight: 600;
+      background: transparent; border: none; width: 100%; cursor: pointer;
       transition: all 0.15s ease;
-      cursor: pointer;
-      border: none;
-      background: transparent;
-      width: 100%;
-      text-align: left;
     }
-    .nav-item:hover { color: #ffffff; background: var(--obsidian-soft); }
-    .nav-item.active {
-      background: #ffffff;
-      color: var(--obsidian);
-      font-weight: 700;
+    .nav-btn:hover { color: #ffffff; background: var(--obsidian-soft); }
+    .nav-btn.active { background: #ffffff; color: var(--obsidian); font-weight: 700; }
+    .nav-left { display: flex; align-items: center; gap: 0.7rem; }
+    .badge-pill {
+      background: var(--lime); color: var(--obsidian);
+      font-size: 0.72rem; font-weight: 800; padding: 0.12rem 0.52rem; border-radius: 999px;
     }
-    .nav-left { display: flex; align-items: center; gap: 0.65rem; }
-    .nav-badge {
-      background: var(--lime);
-      color: var(--obsidian);
-      font-size: 0.72rem;
-      font-weight: 800;
-      padding: 0.12rem 0.5rem;
-      border-radius: 999px;
-    }
-
-    /* Bottom Lime Promo / Quick Sprint Card in Sidebar */
     .sidebar-promo {
-      background: var(--lime);
-      color: var(--obsidian);
-      border-radius: 22px;
-      padding: 1.15rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.55rem;
+      background: var(--lime); color: var(--obsidian);
+      border-radius: 22px; padding: 1.2rem;
+      display: flex; flex-direction: column; gap: 0.6rem;
     }
-    .sidebar-promo h4 { margin: 0; font-size: 1rem; font-weight: 800; letter-spacing: -0.02em; }
-    .sidebar-promo p { margin: 0; font-size: 0.78rem; line-height: 1.4; color: #2d3124; }
+    .sidebar-promo h4 { margin: 0; font-size: 1.02rem; font-weight: 800; }
+    .sidebar-promo p { margin: 0; font-size: 0.8rem; line-height: 1.45; color: #2b2f22; }
     .btn-obsidian {
-      background: var(--obsidian);
-      color: #ffffff;
-      border: none;
-      border-radius: 999px;
-      padding: 0.62rem 1rem;
-      font-size: 0.82rem;
-      font-weight: 700;
-      cursor: pointer;
-      text-align: center;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.4rem;
-      transition: transform 0.12s ease, opacity 0.15s;
+      background: var(--obsidian); color: #ffffff; border: none; border-radius: 999px;
+      padding: 0.65rem 1.1rem; font-size: 0.84rem; font-weight: 700;
+      cursor: pointer; text-align: center; text-decoration: none;
+      display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
     }
-    .btn-obsidian:hover { opacity: 0.9; transform: translateY(-1px); }
-
-    /* Main Light Bento Workspace */
+    .btn-obsidian:hover { opacity: 0.9; }
     .main-canvas {
-      background: var(--canvas);
-      border-radius: 28px 0 0 28px;
-      margin: 0.65rem 0.65rem 0.65rem 0;
-      padding: 1.5rem 1.85rem 2.5rem;
-      overflow-x: hidden;
+      background: var(--canvas); border-radius: 28px 0 0 28px;
+      margin: 0.65rem 0.65rem 0.65rem 0; padding: 1.65rem 2rem 2.5rem;
     }
-    @media (max-width: 960px) {
-      .main-canvas { border-radius: 24px; margin: 0.5rem; padding: 1.15rem; }
+    @media (max-width: 900px) {
+      .main-canvas { border-radius: 22px; margin: 0.5rem; padding: 1.2rem; }
     }
-
-    /* Top Header Row */
     .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-      flex-wrap: wrap;
-      margin-bottom: 1.35rem;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 1rem; flex-wrap: wrap; margin-bottom: 1.4rem;
     }
-    .profile-chip {
-      display: flex;
-      align-items: center;
-      gap: 0.65rem;
-    }
+    .profile-chip { display: flex; align-items: center; gap: 0.7rem; }
     .avatar {
-      width: 38px;
-      height: 38px;
-      border-radius: 50%;
-      background: var(--lavender);
-      color: var(--obsidian);
-      font-weight: 800;
-      display: grid;
-      place-items: center;
-      font-size: 0.9rem;
+      width: 40px; height: 40px; border-radius: 50%;
+      background: var(--lavender); color: var(--obsidian);
+      font-weight: 800; display: grid; place-items: center;
     }
     .search-pill {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      background: #ffffff;
-      border-radius: 999px;
-      padding: 0.45rem 1rem;
-      min-width: 280px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+      display: flex; align-items: center; gap: 0.55rem;
+      background: #ffffff; border-radius: 999px;
+      padding: 0.42rem 0.5rem 0.42rem 1rem; min-width: 310px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.03);
     }
     .search-pill input {
-      border: none;
-      outline: none;
-      background: transparent;
-      font-size: 0.85rem;
-      width: 100%;
-      color: var(--ink);
+      border: none; outline: none; background: transparent;
+      font-size: 0.86rem; width: 100%; color: var(--ink);
     }
-    .icon-circle {
-      width: 38px;
-      height: 38px;
-      border-radius: 50%;
-      background: #ffffff;
-      border: none;
-      display: grid;
-      place-items: center;
-      cursor: pointer;
-      position: relative;
-      font-size: 0.95rem;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+    .hero {
+      display: flex; align-items: flex-end; justify-content: space-between;
+      flex-wrap: wrap; gap: 1rem; margin-bottom: 1.4rem;
     }
-    .icon-dot {
-      position: absolute;
-      top: 4px;
-      right: 4px;
-      background: var(--lime);
-      color: var(--obsidian);
-      font-size: 0.65rem;
-      font-weight: 800;
-      border-radius: 999px;
-      padding: 0 4px;
+    .hero h1 { margin: 0; font-size: 2rem; font-weight: 800; letter-spacing: -0.03em; }
+    .hero p { margin: 0.25rem 0 0; font-size: 0.9rem; color: var(--muted); }
+    .view-section { display: none; }
+    .view-section.active { display: block; }
+    .bento-3 { display: grid; grid-template-columns: 1.15fr 0.95fr 1.15fr; gap: 1.1rem; }
+    @media (max-width: 1120px) { .bento-3 { grid-template-columns: 1fr; } }
+    .bento-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.1rem; margin-top: 1.1rem; }
+    @media (max-width: 960px) { .bento-2 { grid-template-columns: 1fr; } }
+    .stack { display: flex; flex-direction: column; gap: 1.1rem; }
+    .card {
+      background: var(--card); border-radius: 24px; padding: 1.35rem;
+      box-shadow: 0 2px 12px rgba(24,25,28,0.03);
+      display: flex; flex-direction: column; justify-content: space-between;
     }
-
-    /* Hero Title Row */
-    .hero-row {
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 1rem;
-      margin-bottom: 1.35rem;
-    }
-    .hero-title {
-      margin: 0;
-      font-size: 2rem;
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      color: var(--obsidian);
-    }
-    .hero-sub { margin: 0.2rem 0 0; font-size: 0.85rem; color: var(--muted); }
-    .pill-select {
-      background: #ffffff;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 0.45rem 0.95rem;
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: var(--obsidian);
-    }
-
-    /* Bento Grid System */
-    .bento-top {
-      display: grid;
-      grid-template-columns: 1.15fr 1fr 1.15fr;
-      gap: 1rem;
-      margin-bottom: 1rem;
-    }
-    @media (max-width: 1120px) { .bento-top { grid-template-columns: 1fr; } }
-
-    .bento-stack { display: flex; flex-direction: column; gap: 1rem; }
-
-    .bento-card {
-      background: var(--card);
-      border-radius: 22px;
-      padding: 1.25rem;
-      box-shadow: 0 2px 10px rgba(24, 25, 28, 0.03);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-    }
-    .bento-card.dark {
-      background: var(--obsidian);
-      color: #ffffff;
-    }
-    .bento-card.dark .muted { color: #9ca1ae; }
-
+    .card.dark { background: var(--obsidian); color: #ffffff; }
+    .card.dark .muted { color: #a1a6b3; }
     .card-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.5rem;
-      margin-bottom: 0.85rem;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 0.5rem; margin-bottom: 0.85rem;
     }
-    .card-label {
-      display: flex;
-      align-items: center;
-      gap: 0.45rem;
-      font-size: 0.88rem;
-      font-weight: 600;
-      color: inherit;
+    .card-title { font-size: 0.95rem; font-weight: 700; display: flex; align-items: center; gap: 0.45rem; }
+    .big-num { font-size: 2.25rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
+    .unit { font-size: 0.86rem; font-weight: 500; color: var(--muted); margin-left: 0.25rem; }
+    .pill {
+      display: inline-flex; align-items: center; padding: 0.2rem 0.6rem;
+      border-radius: 999px; font-size: 0.74rem; font-weight: 700;
     }
-    .big-metric {
-      font-size: 2.05rem;
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      line-height: 1.1;
-      display: flex;
-      align-items: baseline;
-      gap: 0.4rem;
-    }
-    .metric-unit { font-size: 0.82rem; font-weight: 500; color: var(--muted); }
-    .delta-pill {
-      background: var(--lime);
-      color: var(--obsidian);
-      font-size: 0.7rem;
-      font-weight: 800;
-      padding: 0.14rem 0.48rem;
-      border-radius: 999px;
-      vertical-align: middle;
-    }
-
-    /* Proportional Bubble Cluster (inspired by Energy Used card) */
-    .bubble-cluster {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.5rem;
-      margin: 0.85rem 0;
-      flex-wrap: wrap;
+    .pill-lime { background: var(--lime); color: var(--obsidian); }
+    .pill-lav { background: var(--lavender-soft); color: #392e85; }
+    .bubbles {
+      display: flex; align-items: center; justify-content: center; gap: 0.6rem;
+      margin: 1rem 0; flex-wrap: wrap;
     }
     .bubble {
-      border-radius: 50%;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      font-weight: 800;
-      line-height: 1.1;
+      border-radius: 50%; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center; font-weight: 800;
     }
-    .bubble-lav { width: 108px; height: 108px; background: var(--lavender); color: var(--obsidian); font-size: 1.25rem; }
-    .bubble-obs { width: 92px; height: 92px; background: var(--obsidian); color: #ffffff; font-size: 1.1rem; }
-    .bubble-lime { width: 78px; height: 78px; background: var(--lime); color: var(--obsidian); font-size: 1rem; }
-    .bubble span { font-size: 0.68rem; font-weight: 600; opacity: 0.8; margin-top: 2px; }
-
-    /* Horizontal Progress Bars (Running / Workouts / Walking style) */
-    .prog-row { margin-top: 0.55rem; }
-    .prog-meta {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      font-size: 0.82rem;
-      font-weight: 700;
-      margin-bottom: 0.25rem;
-    }
-    .prog-track {
-      height: 7px;
-      background: #eceef2;
-      border-radius: 999px;
-      overflow: hidden;
-    }
-    .prog-fill-lav { height: 100%; background: var(--lavender); border-radius: 999px; }
-    .prog-fill-obs { height: 100%; background: var(--obsidian); border-radius: 999px; }
-    .prog-fill-lime { height: 100%; background: var(--lime); border-radius: 999px; }
-
-    /* Dot Matrix Visualization (Wellness Index style) */
-    .dot-matrix {
-      display: grid;
-      grid-template-columns: repeat(10, 1fr);
-      gap: 5px;
-      margin-top: 0.85rem;
-    }
-    .m-dot {
-      aspect-ratio: 1;
-      border-radius: 50%;
-      background: #eceef2;
-    }
+    .b-lav { width: 110px; height: 110px; background: var(--lavender); color: var(--obsidian); font-size: 1.3rem; }
+    .b-obs { width: 92px; height: 92px; background: var(--obsidian); color: #ffffff; font-size: 1.12rem; }
+    .b-lime { width: 80px; height: 80px; background: var(--lime); color: var(--obsidian); font-size: 1.02rem; }
+    .bubble span { font-size: 0.7rem; font-weight: 600; opacity: 0.85; margin-top: 2px; }
+    .prog-row { margin-top: 0.6rem; }
+    .prog-meta { display: flex; justify-content: space-between; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .prog-track { height: 7px; background: #eceef2; border-radius: 999px; overflow: hidden; }
+    .fill-lav { height: 100%; background: var(--lavender); border-radius: 999px; }
+    .fill-obs { height: 100%; background: var(--obsidian); border-radius: 999px; }
+    .fill-lime { height: 100%; background: var(--lime); border-radius: 999px; }
+    .dot-matrix { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; margin-top: 0.9rem; }
+    .m-dot { aspect-ratio: 1; border-radius: 50%; background: #eceef2; }
     .m-dot.on { background: var(--lavender); }
     .m-dot.peak { background: var(--obsidian); }
-
-    /* Forms & Controls */
-    .controls { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+    .form-row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
     input[type="text"], input[type="number"], select, textarea {
-      background: var(--card-muted);
-      border: 1px solid var(--border);
-      color: var(--ink);
-      border-radius: 14px;
-      padding: 0.52rem 0.8rem;
-      font-size: 0.84rem;
-      font-family: inherit;
+      background: var(--card-muted); border: 1px solid var(--border); color: var(--ink);
+      border-radius: 14px; padding: 0.58rem 0.85rem; font-size: 0.86rem; font-family: inherit;
     }
-    .bento-card.dark input, .bento-card.dark select {
-      background: var(--obsidian-soft);
-      border-color: #343741;
-      color: #ffffff;
+    .card.dark input, .card.dark select {
+      background: var(--obsidian-soft); border-color: #363944; color: #ffffff;
     }
     input[type="text"] { flex: 1; min-width: 150px; }
-    textarea { width: 100%; min-height: 76px; resize: vertical; margin-bottom: 0.55rem; }
-
+    textarea { width: 100%; min-height: 90px; resize: vertical; margin-bottom: 0.6rem; }
     .btn-lime {
-      background: var(--lime);
-      color: var(--obsidian);
-      border: none;
-      border-radius: 999px;
-      padding: 0.52rem 1rem;
-      font-size: 0.83rem;
-      font-weight: 700;
-      cursor: pointer;
-      transition: background 0.15s;
+      background: var(--lime); color: var(--obsidian); border: none; border-radius: 999px;
+      padding: 0.58rem 1.15rem; font-size: 0.85rem; font-weight: 700; cursor: pointer;
     }
     .btn-lime:hover { background: var(--lime-hover); }
     .btn-soft {
-      background: var(--card-muted);
-      color: var(--obsidian);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 0.45rem 0.85rem;
-      font-size: 0.8rem;
-      font-weight: 600;
-      cursor: pointer;
+      background: var(--card-muted); color: var(--obsidian); border: 1px solid var(--border);
+      border-radius: 999px; padding: 0.48rem 0.9rem; font-size: 0.82rem; font-weight: 600; cursor: pointer;
     }
-    .btn-soft:hover { background: #e5e7ec; }
-
-    /* Bento 2-col lower rows */
-    .bento-2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 1rem;
-      margin-top: 1rem;
+    .btn-soft:hover { background: #e4e6ec; }
+    .item-card { background: var(--card-muted); border-radius: 16px; padding: 0.8rem 1rem; margin-bottom: 0.6rem; }
+    .card.dark .item-card { background: var(--obsidian-soft); color: #f3f4f6; }
+    .item-top { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .item-desc { font-size: 0.83rem; color: var(--muted); margin-top: 0.35rem; line-height: 1.45; }
+    .card.dark .item-desc { color: #b8bdc9; }
+    .topic-cloud { display: flex; flex-wrap: wrap; gap: 0.45rem; max-height: 240px; overflow-y: auto; }
+    .topic-chip {
+      background: var(--card-muted); border: 1px solid var(--border); color: var(--obsidian);
+      padding: 0.38rem 0.8rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; cursor: pointer;
     }
-    @media (max-width: 960px) { .bento-2 { grid-template-columns: 1fr; } }
-
-    .item-card {
-      background: var(--card-muted);
-      border-radius: 16px;
-      padding: 0.75rem 0.9rem;
-      margin-bottom: 0.55rem;
-    }
-    .bento-card.dark .item-card {
-      background: var(--obsidian-soft);
-      color: #f3f4f6;
-    }
-    .item-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.5rem;
-      flex-wrap: wrap;
-    }
-    .item-desc { font-size: 0.8rem; color: var(--muted); margin-top: 0.3rem; line-height: 1.4; }
-    .bento-card.dark .item-desc { color: #b4b9c5; }
-
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      padding: 0.16rem 0.55rem;
-      border-radius: 999px;
-      font-size: 0.7rem;
-      font-weight: 700;
-    }
-    .pill-lime { background: var(--lime); color: var(--obsidian); }
-    .pill-lav { background: var(--lavender-soft); color: #3b3086; }
-    .pill-obs { background: var(--obsidian); color: #ffffff; }
-
-    .concept-grid { display: flex; flex-wrap: wrap; gap: 0.42rem; max-height: 215px; overflow-y: auto; }
-    .concept-chip {
-      background: var(--card-muted);
-      border: 1px solid var(--border);
-      color: var(--obsidian);
-      padding: 0.34rem 0.72rem;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.12s;
-    }
-    .concept-chip:hover { background: var(--lavender); border-color: var(--lavender); }
-
+    .topic-chip:hover { background: var(--lavender); border-color: var(--lavender); }
     .dropzone {
-      border: 1.5px dashed #cbd0da;
-      background: var(--card-muted);
-      border-radius: 16px;
-      padding: 0.8rem;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.6rem;
-      flex-wrap: wrap;
-      margin-bottom: 0.75rem;
+      border: 1.5px dashed #c8cdd8; background: var(--card-muted); border-radius: 16px;
+      padding: 0.9rem; display: flex; align-items: center; justify-content: space-between;
+      gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.85rem;
     }
-
-    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-    th, td { text-align: left; padding: 0.55rem 0.65rem; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
-
     .empty-state {
-      text-align: center;
-      padding: 1.15rem;
-      color: var(--muted);
-      font-size: 0.83rem;
-      background: var(--card-muted);
-      border-radius: 16px;
+      text-align: center; padding: 1.25rem; color: var(--muted); font-size: 0.85rem;
+      background: var(--card-muted); border-radius: 16px;
     }
-    .bento-card.dark .empty-state { background: var(--obsidian-soft); color: #9ca1ae; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .card.dark .empty-state { background: var(--obsidian-soft); color: #a1a6b3; }
     .muted { color: var(--muted); }
-
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { text-align: left; padding: 0.6rem 0.7rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 0.74rem; text-transform: uppercase; }
     #toast {
       position: fixed; bottom: 1.25rem; right: 1.25rem;
-      background: var(--obsidian); color: #ffffff;
-      border: 1px solid var(--lime);
-      padding: 0.65rem 1.05rem; border-radius: 999px;
-      font-size: 0.83rem; font-weight: 600;
-      box-shadow: 0 10px 25px rgba(0,0,0,0.25);
-      opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 50;
+      background: var(--obsidian); color: #ffffff; border: 1px solid var(--lime);
+      padding: 0.68rem 1.15rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.25); opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 50;
     }
     #toast.show { opacity: 1; }
   </style>
 </head>
 <body>
   <div class="app-shell">
-    <!-- Left Vertical Sidebar -->
     <aside class="sidebar">
       <div>
-        <a href="/" class="brand">
-          <span class="brand-mark">R</span>
-          <span>retenera</span>
-        </a>
+        <a href="/" class="brand"><span class="brand-mark">R</span><span>retenera</span></a>
         <nav class="nav-list">
-          <a href="/" class="nav-item active">
-            <span class="nav-left"><span>⊞</span> Overview</span>
-            <span class="nav-badge" id="nav-due-badge">0</span>
+          <button type="button" class="nav-btn active" data-tab="home" onclick="switchTab('home', this)">
+            <span class="nav-left"><span>⊞</span> Home</span>
+            <span class="badge-pill" id="nav-due-badge">0</span>
+          </button>
+          <a href="/review" class="nav-btn">
+            <span class="nav-left"><span>⚡</span> Practice Quiz</span>
           </a>
-          <a href="/review" class="nav-item">
-            <span class="nav-left"><span>⚡</span> Active Recall</span>
-          </a>
-          <a href="#planner-card" class="nav-item">
-            <span class="nav-left"><span>🧭</span> Study Planner</span>
-          </a>
-          <a href="#approvals-card" class="nav-item">
-            <span class="nav-left"><span>✓</span> Approvals</span>
-            <span class="nav-badge" id="nav-hitl-badge">0</span>
-          </a>
-          <a href="#concepts-card" class="nav-item">
-            <span class="nav-left"><span>◈</span> Concept Graph</span>
-          </a>
-          <a href="#ingest-card" class="nav-item">
-            <span class="nav-left"><span>↑</span> Ingest PDF</span>
-          </a>
+          <button type="button" class="nav-btn" data-tab="library" onclick="switchTab('library', this)">
+            <span class="nav-left"><span>📚</span> Notes &amp; PDFs</span>
+          </button>
+          <button type="button" class="nav-btn" data-tab="suggestions" onclick="switchTab('suggestions', this)">
+            <span class="nav-left"><span>✨</span> Suggestions</span>
+            <span class="badge-pill" id="nav-sug-badge">0</span>
+          </button>
         </nav>
       </div>
-
-      <!-- Bottom Lime Action Card -->
       <div class="sidebar-promo">
-        <h4>Start Recall Sprint</h4>
-        <p>Clear your FSRS due queue with source-cited active recall cards.</p>
-        <a href="/review" class="btn-obsidian">Launch Studio →</a>
+        <h4>Ready to Study?</h4>
+        <p>Practice your due flashcards with instant explanations from your notes.</p>
+        <a href="/review" class="btn-obsidian">Start Practice →</a>
       </div>
     </aside>
 
-    <!-- Main Rounded Bento Workspace -->
     <main class="main-canvas">
-      <!-- Top Bar -->
       <div class="topbar">
         <div class="profile-chip">
           <div class="avatar">AK</div>
           <div>
-            <div style="font-size:0.88rem;font-weight:700;">Muhammad Asad Khan</div>
-            <div style="font-size:0.75rem;color:var(--muted);">UBIT · Autonomous Study Agent</div>
+            <div style="font-size:0.9rem;font-weight:700;">Muhammad Asad Khan</div>
+            <div style="font-size:0.78rem;color:var(--muted);">Personal Study Assistant</div>
           </div>
         </div>
-
-        <div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap;">
-          <div class="search-pill">
-            <span>🔍</span>
-            <input type="text" id="rag-query" placeholder="Ask grounded RAG across PDFs & notes..."
-                   onkeydown="if(event.key==='Enter') askKnowledge()" />
-            <button type="button" class="btn-lime" style="padding:0.3rem 0.75rem;" onclick="askKnowledge()">Ask</button>
-          </div>
-          <button type="button" class="icon-circle" title="Sync Dashboard" onclick="refreshAll()">
-            ↻
-            <span class="icon-dot" id="top-hitl-dot">0</span>
-          </button>
+        <div class="search-pill">
+          <span>🔍</span>
+          <input type="text" id="rag-query" placeholder="Ask a question about your notes..."
+                 onkeydown="if(event.key==='Enter') askKnowledge()" />
+          <button type="button" class="btn-lime" style="padding:0.35rem 0.85rem;" onclick="askKnowledge()">Ask</button>
         </div>
       </div>
 
-      <!-- Hero Title -->
-      <div class="hero-row">
-        <div>
-          <h1 class="hero-title">Knowledge Overview</h1>
-          <p class="hero-sub">Take control of your spaced repetition, concept mastery, and autonomous study plans.</p>
+      <div id="rag-output" style="display:none;margin-bottom:1.1rem;"></div>
+
+      <!-- TAB 1: HOME -->
+      <div id="tab-home" class="view-section active">
+        <div class="hero">
+          <div>
+            <h1>Study Overview</h1>
+            <p>See what is due today, track how well you remember your topics, and build a quick study plan.</p>
+          </div>
+          <a href="/review" class="btn-obsidian">Practice Due Cards (<span id="hero-due">0</span>) →</a>
         </div>
-        <div style="display:flex;align-items:center;gap:0.6rem;">
-          <span class="muted" style="font-size:0.82rem;" id="today-label">FSRS + Agent Loop</span>
-          <span class="pill-select">Live Sync</span>
-        </div>
+
+        <section class="bento-3">
+          <div class="card">
+            <div>
+              <div class="card-head">
+                <span class="card-title">⚡ Today's Practice</span>
+                <span class="pill pill-lime" id="st-today">0 reviewed today</span>
+              </div>
+              <div class="big-num"><span id="st-due">0</span><span class="unit">cards due now</span></div>
+              <div class="bubbles">
+                <div class="bubble b-lav"><div id="b-total">0</div><span>Topics</span></div>
+                <div class="bubble b-obs"><div id="b-new">0</div><span>New Cards</span></div>
+                <div class="bubble b-lime"><div id="b-weak">0</div><span>Needs Work</span></div>
+              </div>
+            </div>
+            <div>
+              <div class="prog-row">
+                <div class="prog-meta"><span id="p-mastery-txt">0%</span><span class="muted">Overall Memory Score</span></div>
+                <div class="prog-track"><div class="fill-lav" id="p-mastery-bar" style="width:0%"></div></div>
+              </div>
+              <div class="prog-row">
+                <div class="prog-meta"><span id="p-strong-txt">0%</span><span class="muted">Well Learned</span></div>
+                <div class="prog-track"><div class="fill-obs" id="p-strong-bar" style="width:0%"></div></div>
+              </div>
+              <div class="prog-row">
+                <div class="prog-meta"><span id="p-weak-txt">0%</span><span class="muted">Needs Review</span></div>
+                <div class="prog-track"><div class="fill-lime" id="p-weak-bar" style="width:0%"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="card" style="flex:1;">
+              <div class="card-head">
+                <span class="card-title">♡ Memory Strength</span>
+                <span class="pill pill-lav">Spaced Repetition</span>
+              </div>
+              <div style="display:flex;align-items:flex-end;justify-content:space-between;">
+                <div class="big-num"><span id="st-mastery">0%</span><span class="unit">avg score</span></div>
+                <div style="text-align:right;font-size:0.8rem;color:var(--muted);">
+                  <div>Goal</div><strong style="color:var(--obsidian);">85%</strong>
+                </div>
+              </div>
+            </div>
+            <div class="card" style="flex:1;">
+              <div class="card-head">
+                <span class="card-title">✦ Unseen Flashcards</span>
+                <span class="pill pill-lime">Ready</span>
+              </div>
+              <div style="display:flex;align-items:flex-end;justify-content:space-between;">
+                <div class="big-num"><span id="st-new">0</span><span class="unit">new cards</span></div>
+                <div style="text-align:right;font-size:0.8rem;color:var(--muted);">
+                  <div>Suggestions</div><strong style="color:var(--obsidian);" id="st-approvals">0 waiting</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title">% Topic Mastery</span>
+                <span class="pill pill-lime" id="st-total-pill">0 topics</span>
+              </div>
+              <div class="big-num"><span id="st-index">0</span><span class="unit">% mastered</span></div>
+              <div class="dot-matrix" id="dot-matrix"></div>
+            </div>
+            <div class="card dark">
+              <div class="card-head">
+                <span class="card-title">🧭 Build a Study Plan</span>
+                <span class="pill pill-lime" id="budget-badge">20 min</span>
+              </div>
+              <div class="form-row">
+                <input type="number" id="plan-minutes" value="20" min="5" max="240" style="width:78px;"
+                       oninput="document.getElementById('budget-badge').textContent=this.value+' min'" />
+                <input type="text" id="plan-request" placeholder="Optional topic (e.g., UDP, SNMP)..." />
+                <button type="button" class="btn-lime" onclick="triggerPlan()">Plan</button>
+              </div>
+              <div id="plan-output" class="empty-state">
+                Enter how many minutes you have and click <strong>Plan</strong> to get a tailored study list.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="bento-2">
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">📅 Planned Study Sessions</span>
+              <a href="/review" class="btn-soft" style="text-decoration:none;">Practice Now →</a>
+            </div>
+            <div id="sessions-list" class="empty-state">No planned sessions yet. Use "Build a Study Plan" above!</div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">🏷️ Your Study Topics</span>
+              <button type="button" class="btn-soft" onclick="switchTab('library', document.querySelector('[data-tab=library]'))">Add Notes →</button>
+            </div>
+            <div id="home-topics" class="topic-cloud"><div class="muted">Loading your topics…</div></div>
+          </div>
+        </section>
       </div>
 
-      <!-- Grounded RAG Answer Banner (appears dynamically when queried) -->
-      <div id="rag-output" style="display:none;margin-bottom:1rem;"></div>
-
-      <!-- 3-Column Bento Grid (mirrors Reference Screenshot) -->
-      <section class="bento-top">
-        <!-- Col 1: Retention Breakdown (Bubbles + Progress Bars) -->
-        <div class="bento-card">
+      <!-- TAB 2: NOTES & PDFs -->
+      <div id="tab-library" class="view-section">
+        <div class="hero">
           <div>
+            <h1>Notes &amp; PDFs</h1>
+            <p>Upload lecture slides or paste notes—Retenera automatically extracts key topics and creates flashcards.</p>
+          </div>
+        </div>
+        <section class="bento-2" style="margin-top:0;">
+          <div class="card">
             <div class="card-head">
-              <span class="card-label">⚡ Retention Load</span>
-              <span class="delta-pill" id="st-today">+0 today</span>
+              <span class="card-title">↑ Add New Material</span>
+              <span class="pill pill-lav">Auto-Flashcards</span>
             </div>
-            <div class="big-metric">
-              <span id="st-due">0</span>
-              <span class="metric-unit">due cards right now</span>
-            </div>
-
-            <div class="bubble-cluster">
-              <div class="bubble bubble-lav">
-                <div id="b-total">0</div>
-                <span>Concepts</span>
-              </div>
-              <div class="bubble bubble-obs">
-                <div id="b-new">0</div>
-                <span>New Cards</span>
-              </div>
-              <div class="bubble bubble-lime">
-                <div id="b-weak">0</div>
-                <span>Weak</span>
-              </div>
+            <form action="/documents" method="post" enctype="multipart/form-data"
+                  hx-post="/documents" hx-encoding="multipart/form-data" hx-swap="none"
+                  hx-on::after-request="htmx.trigger('#doc-list', 'refresh'); showToast('PDF uploaded! Extracting topics & flashcards...');"
+                  class="dropzone">
+              <input type="file" name="file" accept="application/pdf" required style="font-size:0.82rem;" />
+              <button type="submit" class="btn-obsidian">Upload PDF</button>
+            </form>
+            <input type="text" id="cap-title" placeholder="Note title (e.g., Chapter 4 Summary)" style="width:100%;margin-bottom:0.55rem;" />
+            <textarea id="cap-content" placeholder="Paste your lecture notes, definitions, or key takeaways here..."></textarea>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span id="cap-status" class="muted" style="font-size:0.8rem;"></span>
+              <button type="button" class="btn-lime" onclick="captureNote()">Save Note</button>
             </div>
           </div>
-
-          <div>
-            <div class="prog-row">
-              <div class="prog-meta">
-                <span id="p-mastery-txt">0%</span>
-                <span class="muted">Avg Mastery</span>
-              </div>
-              <div class="prog-track"><div class="prog-fill-lav" id="p-mastery-bar" style="width:0%"></div></div>
-            </div>
-            <div class="prog-row">
-              <div class="prog-meta">
-                <span id="p-strong-txt">0%</span>
-                <span class="muted">Strong Concepts</span>
-              </div>
-              <div class="prog-track"><div class="prog-fill-obs" id="p-strong-bar" style="width:0%"></div></div>
-            </div>
-            <div class="prog-row">
-              <div class="prog-meta">
-                <span id="p-weak-txt">0%</span>
-                <span class="muted">Needs Review</span>
-              </div>
-              <div class="prog-track"><div class="prog-fill-lime" id="p-weak-bar" style="width:0%"></div></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Col 2: Stacked KPI Cards (Avg Mastery + New Queue) -->
-        <div class="bento-stack">
-          <div class="bento-card" style="flex:1;">
+          <div class="card">
             <div class="card-head">
-              <span class="card-label">♡ Avg Mastery</span>
-              <span class="pill pill-lav">FSRS</span>
+              <span class="card-title">🏷️ Extracted Study Topics</span>
+              <input type="text" id="concept-filter" placeholder="Search topics..." style="max-width:185px;padding:0.4rem 0.75rem;"
+                     oninput="renderConcepts()" />
             </div>
-            <div style="display:flex;align-items:flex-end;justify-content:space-between;">
-              <div class="big-metric">
-                <span id="st-mastery">0%</span>
-                <span class="metric-unit">retention</span>
-              </div>
-              <div style="text-align:right;font-size:0.78rem;color:var(--muted);">
-                <div>Target</div>
-                <strong style="color:var(--obsidian);">85.0%</strong>
-              </div>
-            </div>
+            <div id="concept-cloud" class="topic-cloud"><div class="muted">Loading topics…</div></div>
+            <div class="muted" style="margin-top:0.65rem;font-size:0.78rem;">Click any topic to plan a study session around it.</div>
           </div>
-
-          <div class="bento-card" style="flex:1;">
-            <div class="card-head">
-              <span class="card-label">✦ Unseen Cards</span>
-              <span class="pill pill-lime">READY</span>
-            </div>
-            <div style="display:flex;align-items:flex-end;justify-content:space-between;">
-              <div class="big-metric">
-                <span id="st-new">0</span>
-                <span class="metric-unit">cards</span>
-              </div>
-              <div style="text-align:right;font-size:0.78rem;color:var(--muted);">
-                <div>Tier 1 Queue</div>
-                <strong style="color:var(--obsidian);" id="st-approvals">0 pending</strong>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Col 3: Dot Matrix Knowledge Index + Obsidian Dark Autonomous Planner Card -->
-        <div class="bento-stack">
-          <div class="bento-card">
-            <div class="card-head">
-              <span class="card-label">% Knowledge Index</span>
-              <span class="delta-pill" id="st-total-pill">0 topics</span>
-            </div>
-            <div class="big-metric">
-              <span id="st-index">0</span>
-              <span class="metric-unit">% coverage</span>
-            </div>
-            <div class="dot-matrix" id="dot-matrix"></div>
-          </div>
-
-          <div class="bento-card dark" id="planner-card">
-            <div class="card-head">
-              <span class="card-label">☾ Autonomous Planner</span>
-              <span class="pill pill-lime" id="budget-badge">20m budget</span>
-            </div>
-            <div class="controls">
-              <select id="plan-mode" title="Agent Mode">
-                <option value="proactive">Proactive</option>
-                <option value="conversational">Focused</option>
-              </select>
-              <input type="number" id="plan-minutes" value="20" min="5" max="240" style="width:72px;"
-                     oninput="document.getElementById('budget-badge').textContent=this.value+'m budget'" />
-              <input type="text" id="plan-request" placeholder="Topic (e.g., UDP, SNMP)..." />
-              <button type="button" class="btn-lime" onclick="triggerPlan()">⚡ Plan</button>
-            </div>
-            <div id="plan-output" class="empty-state">
-              Click <strong>⚡ Plan</strong> to pack a mastery-weighted study session.
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Row 2: Tier 1 Approvals + Scheduled Sessions & Material Gaps -->
-      <section class="bento-2">
-        <div class="bento-card" id="approvals-card">
+        </section>
+        <div class="card" style="margin-top:1.1rem;">
           <div class="card-head">
-            <span class="card-label">Tier 1 Approval Queue (HITL)</span>
-            <button type="button" class="btn-soft" onclick="refreshAll()">↻ Sync</button>
-          </div>
-          <div id="approvals-list" class="empty-state">Checking pending Tier 1 proposals…</div>
-        </div>
-
-        <div class="bento-card">
-          <div class="card-head">
-            <span class="card-label">Scheduled Sessions &amp; Material Gaps</span>
-            <a href="/review" class="btn-soft" style="text-decoration:none;">Open Quiz →</a>
-          </div>
-          <div id="sessions-list" class="empty-state">Loading active sessions…</div>
-        </div>
-      </section>
-
-      <!-- Row 3: Concept Graph + Ingest Study Material -->
-      <section class="bento-2">
-        <div class="bento-card" id="concepts-card">
-          <div class="card-head">
-            <span class="card-label">Extracted Concept Graph</span>
-            <input type="text" id="concept-filter" placeholder="Filter concepts..." style="max-width:175px;padding:0.35rem 0.7rem;"
-                   oninput="renderConcepts()" />
-          </div>
-          <div id="concept-cloud" class="concept-grid">
-            <div class="muted">Loading extracted concepts…</div>
-          </div>
-          <div class="muted" style="margin-top:0.65rem;font-size:0.76rem;">Click any concept pill to focus the Autonomous Planner.</div>
-        </div>
-
-        <div class="bento-card" id="ingest-card">
-          <div class="card-head">
-            <span class="card-label">Ingest Study Material</span>
-            <span class="pill pill-lav">AUTO-EXTRACT</span>
-          </div>
-          <form action="/documents" method="post" enctype="multipart/form-data"
-                hx-post="/documents" hx-encoding="multipart/form-data" hx-swap="none"
-                hx-on::after-request="htmx.trigger('#doc-list', 'refresh'); showToast('PDF uploaded — extraction pipeline triggered!');"
-                class="dropzone">
-            <input type="file" name="file" accept="application/pdf" required style="font-size:0.8rem;" />
-            <button type="submit" class="btn-obsidian">Upload PDF</button>
-          </form>
-
-          <input type="text" id="cap-title" placeholder="Quick note title (e.g., Week 6 Networking Notes)" style="width:100%;margin-bottom:0.5rem;" />
-          <textarea id="cap-content" placeholder="Paste lecture notes, formulas, or definitions (min 10 chars)..."></textarea>
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span id="cap-status" class="muted" style="font-size:0.78rem;"></span>
-            <button type="button" class="btn-lime" onclick="captureNote()">+ Capture Note</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Row 4: Agent Run Log + Knowledge Base Documents -->
-      <section class="bento-2">
-        <div class="bento-card">
-          <div class="card-head">
-            <span class="card-label">Autonomous Agent Execution Log</span>
-            <span class="muted" style="font-size:0.76rem;">Live</span>
-          </div>
-          <div id="runs-list" class="empty-state">Loading agent runs…</div>
-        </div>
-
-        <div class="bento-card">
-          <div class="card-head">
-            <span class="card-label">Knowledge Base Documents</span>
-            <span class="muted" style="font-size:0.76rem;">Auto-refresh 5s</span>
+            <span class="card-title">📄 Uploaded Files &amp; Notes</span>
+            <span class="muted" style="font-size:0.78rem;">Updates automatically</span>
           </div>
           <div id="doc-list" hx-get="/ui/documents" hx-trigger="load, refresh, every 5s">
             <div class="empty-state">Loading documents…</div>
           </div>
         </div>
-      </section>
+      </div>
+
+      <!-- TAB 3: SUGGESTIONS -->
+      <div id="tab-suggestions" class="view-section">
+        <div class="hero">
+          <div>
+            <h1>Smart Study Suggestions</h1>
+            <p>When Retenera spots a weak topic or a topic missing flashcards, it asks your permission before creating new material.</p>
+          </div>
+          <button type="button" class="btn-soft" onclick="refreshAll()">↻ Refresh</button>
+        </div>
+        <section class="bento-2" style="margin-top:0;">
+          <div class="card">
+            <div class="card-head"><span class="card-title">✨ Waiting for Your Approval</span></div>
+            <div id="approvals-list" class="empty-state">You're all caught up—no pending suggestions!</div>
+          </div>
+          <div class="card">
+            <div class="card-head"><span class="card-title">📌 Missing Study Material</span></div>
+            <div id="gaps-list" class="empty-state">No missing topics detected.</div>
+          </div>
+        </section>
+      </div>
     </main>
   </div>
-
   <div id="toast"></div>
 
   <script>
     let allConcepts = [];
-
     function esc(s) {
       const d = document.createElement('div');
       d.textContent = s == null ? '' : String(s);
       return d.innerHTML;
     }
-
     function showToast(msg) {
       const t = document.getElementById('toast');
-      t.textContent = msg;
-      t.classList.add('show');
+      t.textContent = msg; t.classList.add('show');
       setTimeout(() => t.classList.remove('show'), 3200);
     }
-
+    function switchTab(tabName, btn) {
+      document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
+      document.getElementById('tab-' + tabName).classList.add('active');
+      document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+    }
+    function humanActionTitle(actionType) {
+      const map = {
+        generate_questions: 'Generate New Flashcards',
+        review_concept: 'Review Weak Topic',
+        schedule_session: 'Schedule Study Session',
+        request_material: 'Add Missing Notes'
+      };
+      return map[actionType] || actionType.replace(/_/g, ' ');
+    }
     function renderDotMatrix(masteryPct) {
       const box = document.getElementById('dot-matrix');
       const total = 40;
@@ -829,309 +484,213 @@
       }
       box.innerHTML = html;
     }
-
     async function loadStats() {
       try {
         const [s, d] = await Promise.all([
           fetch('/summary').then(r => r.json()),
           fetch('/edge/digest').then(r => r.json())
         ]);
-        const due = s.due ?? 0;
-        const fresh = s.new_available ?? 0;
-        const weak = s.concepts_weak ?? 0;
-        const total = s.concepts_total ?? 0;
-        const strong = Math.max(0, total - weak);
+        const due = s.due ?? 0, fresh = s.new_available ?? 0, weak = s.concepts_weak ?? 0;
+        const total = s.concepts_total ?? 0, strong = Math.max(0, total - weak);
         const pct = Number(((s.average_mastery || 0) * 100).toFixed(1));
         const strongPct = total ? Math.round((strong / total) * 100) : 0;
         const weakPct = total ? Math.round((weak / total) * 100) : 0;
         const pending = d.pending_approvals ?? 0;
 
         document.getElementById('st-due').textContent = due;
+        document.getElementById('hero-due').textContent = due;
         document.getElementById('nav-due-badge').textContent = due;
-        document.getElementById('st-today').textContent = `+${s.attempts_today ?? 0} today`;
+        document.getElementById('st-today').textContent = `${s.attempts_today ?? 0} reviewed today`;
         document.getElementById('b-total').textContent = total;
         document.getElementById('b-new').textContent = fresh;
         document.getElementById('b-weak').textContent = weak;
-
         document.getElementById('p-mastery-txt').textContent = `${pct}%`;
         document.getElementById('p-mastery-bar').style.width = `${Math.min(100, pct)}%`;
         document.getElementById('p-strong-txt').textContent = `${strongPct}%`;
         document.getElementById('p-strong-bar').style.width = `${strongPct}%`;
         document.getElementById('p-weak-txt').textContent = `${weakPct}%`;
         document.getElementById('p-weak-bar').style.width = `${weakPct}%`;
-
         document.getElementById('st-mastery').textContent = `${pct}%`;
         document.getElementById('st-new').textContent = fresh;
-        document.getElementById('st-approvals').textContent = `${pending} pending`;
-        document.getElementById('nav-hitl-badge').textContent = pending;
-        document.getElementById('top-hitl-dot').textContent = pending;
-
+        document.getElementById('st-approvals').textContent = `${pending} waiting`;
+        document.getElementById('nav-sug-badge').textContent = pending;
         document.getElementById('st-total-pill').textContent = `${total} topics`;
         document.getElementById('st-index').textContent = Math.round(pct);
         renderDotMatrix(pct);
-      } catch (e) {
-        console.error(e);
-      }
+      } catch (e) { console.error(e); }
     }
-
     async function loadConcepts() {
       try {
         const raw = await fetch('/concepts').then(r => r.json());
         allConcepts = Array.isArray(raw) ? raw : (raw.concepts || raw.items || []);
         renderConcepts();
-      } catch (e) {
-        console.error(e);
-      }
+      } catch (e) { console.error(e); }
     }
-
     function renderConcepts() {
-      const box = document.getElementById('concept-cloud');
-      const q = (document.getElementById('concept-filter').value || '').trim().toLowerCase();
+      const q = (document.getElementById('concept-filter')?.value || '').trim().toLowerCase();
       const filtered = q ? allConcepts.filter(c => (c.name || '').toLowerCase().includes(q)) : allConcepts;
-      if (!filtered.length) {
-        box.innerHTML = '<div class="muted">No matching concepts found.</div>';
-        return;
-      }
-      box.innerHTML = filtered.slice(0, 60).map(c => `
-        <span class="concept-chip" title="${esc(c.summary || c.name)}"
-              onclick="focusConcept('${esc(c.name).replace(/'/g, "\\'")}')">
-          ${esc(c.name)}
-        </span>
-      `).join('');
+      const html = filtered.length
+        ? filtered.slice(0, 50).map(c => `
+            <span class="topic-chip" title="${esc(c.summary || c.name)}"
+                  onclick="focusConcept('${esc(c.name).replace(/'/g, "\\'")}')">
+              ${esc(c.name)}
+            </span>
+          `).join('')
+        : '<div class="muted">No topics found yet. Upload a PDF or save a note to extract topics!</div>';
+      document.getElementById('concept-cloud').innerHTML = html;
+      document.getElementById('home-topics').innerHTML = html;
     }
-
     function focusConcept(name) {
+      switchTab('home', document.querySelector('[data-tab=home]'));
       const inp = document.getElementById('plan-request');
-      inp.value = name;
-      inp.focus();
-      showToast(`Focused planner on "${name}"`);
+      inp.value = name; inp.focus();
+      showToast(`Selected topic: "${name}"`);
     }
-
     async function triggerPlan() {
-      const mode = document.getElementById('plan-mode').value;
       const available_minutes = parseInt(document.getElementById('plan-minutes').value || '20', 10);
       const request = document.getElementById('plan-request').value.trim();
       const out = document.getElementById('plan-output');
-      out.className = 'empty-state';
-      out.textContent = 'Packing mastery-weighted study plan…';
-
+      out.className = 'empty-state'; out.textContent = 'Building your study plan…';
       const resp = await fetch('/agent/runs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          mode,
-          available_minutes,
-          request,
+          mode: 'proactive', available_minutes, request,
           idempotency_key: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
         })
       });
       const data = await resp.json();
-      if (!resp.ok) {
-        out.textContent = `Planner error: ${JSON.stringify(data)}`;
-        return;
-      }
+      if (!resp.ok) { out.textContent = 'Could not build a plan right now.'; return; }
       out.className = '';
       if (!data.candidates || !data.candidates.length) {
-        out.innerHTML = `<div class="empty-state">Run <code class="mono">${esc(data.run_id.slice(0, 8))}</code>: No new actions fit within ${available_minutes}m.</div>`;
+        out.innerHTML = `<div class="empty-state">Nothing urgent fits in ${available_minutes} minutes right now!</div>`;
       } else {
         out.innerHTML = data.candidates.map(c => `
           <div class="item-card">
             <div class="item-top">
-              <div style="display:flex;align-items:center;gap:0.4rem;">
-                <span class="pill ${c.tier === 0 ? 'pill-lav' : 'pill-lime'}">Tier ${c.tier}</span>
-                <strong>${esc(c.action_type)}</strong>
-              </div>
-              <span class="mono" style="font-size:0.75rem;">~${c.estimated_minutes || 5}m · ${Number(c.priority).toFixed(2)}</span>
+              <strong>${esc(humanActionTitle(c.action_type))}</strong>
+              <span class="pill pill-lime">~${c.estimated_minutes || 5} min</span>
             </div>
             <div class="item-desc">${esc(c.reason)}</div>
           </div>
         `).join('');
       }
-      showToast(`Planned ${data.candidates ? data.candidates.length : 0} action(s)`);
-      setTimeout(refreshAll, 900);
+      showToast('Study plan ready!'); setTimeout(refreshAll, 900);
     }
-
     async function askKnowledge() {
       const q = document.getElementById('rag-query').value.trim();
       const out = document.getElementById('rag-output');
       if (!q) return;
       out.style.display = 'block';
-      out.innerHTML = `<div class="bento-card"><div class="muted">Searching pgvector &amp; lexical index…</div></div>`;
+      out.innerHTML = `<div class="card"><div class="muted">Searching your notes and PDFs…</div></div>`;
       try {
         const resp = await fetch('/query', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ query: q, top_k: 4 })
         });
         const data = await resp.json();
         const cites = (data.citations || []).slice(0, 3);
         out.innerHTML = `
-          <div class="bento-card" style="border:2px solid var(--lavender);">
+          <div class="card" style="border:2px solid var(--lavender);">
             <div class="card-head">
-              <span class="card-label">Grounded Answer: "${esc(q)}"</span>
+              <span class="card-title">Answer for "${esc(q)}"</span>
               <button type="button" class="btn-soft" onclick="document.getElementById('rag-output').style.display='none'">✕ Close</button>
             </div>
-            <div style="font-size:0.9rem;line-height:1.55;">${esc(data.answer || 'No grounded answer returned.')}</div>
-            ${cites.length ? `
-              <div style="margin-top:0.65rem;display:flex;gap:0.35rem;flex-wrap:wrap;">
-                ${cites.map(c => `<span class="pill pill-lav">${esc(c.document_title || c.chunk_id?.slice(0,8) || 'source')}</span>`).join('')}
-              </div>
-            ` : ''}
+            <div style="font-size:0.92rem;line-height:1.6;">${esc(data.answer || 'No matching information found in your notes.')}</div>
+            ${cites.length ? `<div style="margin-top:0.75rem;display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;">
+              <span class="muted" style="font-size:0.78rem;">From:</span>
+              ${cites.map(c => `<span class="pill pill-lav">${esc(c.document_title || 'Your Notes')}</span>`).join('')}
+            </div>` : ''}
           </div>
         `;
-      } catch (e) {
-        out.innerHTML = `<div class="bento-card">Search failed.</div>`;
-      }
+      } catch (e) { out.innerHTML = `<div class="card">Search failed. Please try again.</div>`; }
     }
-
     async function loadApprovals() {
       const box = document.getElementById('approvals-list');
       const items = await fetch('/agent/approvals').then(r => r.json());
-      if (!items.length) {
-        box.className = 'empty-state';
-        box.textContent = 'No Tier 1 actions awaiting approval.';
-        return;
-      }
+      if (!items.length) { box.className = 'empty-state'; box.textContent = "You're all caught up—no pending suggestions!"; return; }
       box.className = '';
       box.innerHTML = items.map(a => `
         <div class="item-card">
           <div class="item-top">
-            <div style="display:flex;align-items:center;gap:0.4rem;">
-              <span class="pill pill-lime">Tier 1</span>
-              <strong>${esc(a.action_type)}</strong>
-            </div>
-            <div style="display:flex;gap:0.35rem;">
-              <button class="btn-lime" style="padding:0.32rem 0.75rem;" onclick="decideAction('${esc(a.id)}', 'approve')">✓ Approve</button>
-              <button class="btn-soft" style="padding:0.32rem 0.75rem;" onclick="decideAction('${esc(a.id)}', 'reject')">✕ Reject</button>
+            <strong>${esc(humanActionTitle(a.action_type))}</strong>
+            <div style="display:flex;gap:0.4rem;">
+              <button class="btn-lime" style="padding:0.35rem 0.85rem;" onclick="decideAction('${esc(a.id)}', 'approve')">✓ Accept</button>
+              <button class="btn-soft" style="padding:0.35rem 0.8rem;" onclick="decideAction('${esc(a.id)}', 'reject')">Dismiss</button>
             </div>
           </div>
           <div class="item-desc">${esc(a.reason)}</div>
         </div>
       `).join('');
     }
-
     async function decideAction(id, decision) {
       await fetch(`/agent/actions/${id}/decision`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision })
       });
-      showToast(decision === 'approve' ? 'Tier 1 action approved!' : 'Rejected (7d cooldown)');
+      showToast(decision === 'approve' ? 'Accepted! Working on it now.' : 'Dismissed for 7 days');
       await refreshAll();
     }
-
     async function loadSessionsAndGaps() {
-      const box = document.getElementById('sessions-list');
+      const sBox = document.getElementById('sessions-list'), gBox = document.getElementById('gaps-list');
       const [sessions, gaps] = await Promise.all([
         fetch('/agent/sessions').then(r => r.json()),
         fetch('/agent/material-requests').then(r => r.json())
       ]);
-      const parts = [];
-      for (const s of sessions.slice(0, 4)) {
-        parts.push(`
+      if (!sessions.length) {
+        sBox.className = 'empty-state'; sBox.textContent = 'No planned sessions yet. Use "Build a Study Plan" above!';
+      } else {
+        sBox.className = '';
+        sBox.innerHTML = sessions.slice(0, 5).map(s => `
           <div class="item-card">
             <div class="item-top">
-              <div style="display:flex;align-items:center;gap:0.4rem;">
+              <div style="display:flex;align-items:center;gap:0.45rem;">
                 <span class="pill pill-lav">${esc(s.status)}</span>
                 <strong>${esc(s.concept_name)}</strong>
               </div>
-              <div style="display:flex;gap:0.35rem;">
-                <a href="/review" class="btn-obsidian" style="padding:0.3rem 0.75rem;font-size:0.76rem;">Practice</a>
-                ${s.status === 'scheduled' ? `<button class="btn-soft" style="padding:0.3rem 0.7rem;" onclick="completeSession('${esc(s.id)}')">Done</button>` : ''}
+              <div style="display:flex;gap:0.4rem;">
+                <a href="/review" class="btn-obsidian" style="padding:0.32rem 0.8rem;font-size:0.78rem;">Practice</a>
+                ${s.status === 'scheduled' ? `<button class="btn-soft" style="padding:0.32rem 0.75rem;" onclick="completeSession('${esc(s.id)}')">Mark Done</button>` : ''}
               </div>
             </div>
             <div class="item-desc">${s.due_questions} due card(s) · ~${s.estimated_minutes} min</div>
           </div>
-        `);
+        `).join('');
       }
-      for (const g of gaps.slice(0, 3)) {
-        parts.push(`
+      if (!gaps.length) {
+        gBox.className = 'empty-state'; gBox.textContent = 'No missing topics detected.';
+      } else {
+        gBox.className = '';
+        gBox.innerHTML = gaps.slice(0, 5).map(g => `
           <div class="item-card">
-            <div class="item-top">
-              <div style="display:flex;align-items:center;gap:0.4rem;">
-                <span class="pill pill-lime">Material Gap</span>
-                <strong>${esc(g.topic)}</strong>
-              </div>
-              <span class="muted" style="font-size:0.75rem;">${esc(g.status)}</span>
-            </div>
+            <div class="item-top"><strong>${esc(g.topic)}</strong><span class="pill pill-lime">${esc(g.status)}</span></div>
             <div class="item-desc">${esc(g.reason)}</div>
           </div>
-        `);
-      }
-      if (!parts.length) {
-        box.className = 'empty-state';
-        box.textContent = 'No scheduled sessions or material gaps yet.';
-      } else {
-        box.className = '';
-        box.innerHTML = parts.join('');
+        `).join('');
       }
     }
-
     async function completeSession(id) {
       await fetch(`/agent/sessions/${id}/complete`, { method: 'POST' });
-      showToast('Study session completed');
-      await refreshAll();
+      showToast('Session marked complete!'); await refreshAll();
     }
-
-    async function loadRuns() {
-      const box = document.getElementById('runs-list');
-      const runs = await fetch('/agent/runs?limit=6').then(r => r.json());
-      if (!runs.length) {
-        box.className = 'empty-state';
-        box.textContent = 'No agent runs recorded yet.';
-        return;
-      }
-      box.className = '';
-      box.innerHTML = `
-        <table>
-          <thead><tr><th>Run</th><th>Mode</th><th>Budget</th><th>Topic</th><th>Status</th></tr></thead>
-          <tbody>
-            ${runs.map(r => `
-              <tr>
-                <td class="mono">${esc(r.id.slice(0, 8))}</td>
-                <td>${esc(r.mode)}</td>
-                <td class="mono">${r.available_minutes}m</td>
-                <td>${esc(r.request_text || '—')}</td>
-                <td><span class="pill ${r.status === 'completed' ? 'pill-lime' : 'pill-lav'}">${esc(r.status)}</span></td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      `;
-    }
-
     async function captureNote() {
       const title = document.getElementById('cap-title').value.trim();
       const content = document.getElementById('cap-content').value.trim();
       const st = document.getElementById('cap-status');
-      if (!title || content.length < 10) {
-        st.textContent = 'Enter a title and at least 10 characters.';
-        return;
-      }
-      st.textContent = 'Ingesting…';
+      if (!title || content.length < 10) { st.textContent = 'Please enter a title and at least a sentence of notes.'; return; }
+      st.textContent = 'Saving…';
       const resp = await fetch('/edge/capture', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, content })
       });
-      const data = await resp.json();
       if (resp.ok) {
-        st.textContent = `Captured (${data.status})`;
-        document.getElementById('cap-title').value = '';
-        document.getElementById('cap-content').value = '';
-        htmx.trigger('#doc-list', 'refresh');
-        showToast('Note captured & queued for extraction');
-      } else {
-        st.textContent = `Error: ${JSON.stringify(data)}`;
-      }
+        st.textContent = 'Saved!'; document.getElementById('cap-title').value = ''; document.getElementById('cap-content').value = '';
+        htmx.trigger('#doc-list', 'refresh'); showToast('Note saved! Generating topics & flashcards...');
+      } else { st.textContent = 'Could not save note.'; }
     }
-
     async function refreshAll() {
-      await Promise.all([loadStats(), loadConcepts(), loadApprovals(), loadSessionsAndGaps(), loadRuns()]);
+      await Promise.all([loadStats(), loadConcepts(), loadApprovals(), loadSessionsAndGaps()]);
     }
-
-    refreshAll();
-    setInterval(refreshAll, 15000);
+    refreshAll(); setInterval(refreshAll, 15000);
   </script>
 </body>
 </html>
