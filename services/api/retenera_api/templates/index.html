@@ -648,7 +648,7 @@
                 <strong>${esc(s.concept_name)}</strong>
               </div>
               <div style="display:flex;gap:0.4rem;">
-                <a href="/review" class="btn-obsidian" style="padding:0.32rem 0.8rem;font-size:0.78rem;">Practice</a>
+                <a href="/review?session_id=${encodeURIComponent(s.id)}" class="btn-obsidian" style="padding:0.32rem 0.8rem;font-size:0.78rem;">Practice</a>
                 ${s.status === 'scheduled' ? `<button class="btn-soft" style="padding:0.32rem 0.75rem;" onclick="completeSession('${esc(s.id)}')">Mark Done</button>` : ''}
               </div>
             </div>

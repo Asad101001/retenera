@@ -41,6 +41,7 @@ class AttemptIn(BaseModel):
     grade: int = Field(ge=0, le=5)
     latency_ms: int | None = Field(default=None, ge=0)
     attempt_id: UUID | None = None
+    session_id: UUID | None = None
 
 
 class AttemptOut(BaseModel):
@@ -110,11 +111,61 @@ def review_page(request: Request) -> HTMLResponse:
 
 
 @router.get("/due", response_model=list[DueOut])
-def get_due(request: Request, limit: int = 10, max_new: int | None = None) -> list[DueOut]:
+def get_due(
+    request: Request,
+    limit: int = 10,
+    max_new: int | None = None,
+    session_id: UUID | None = None,
+) -> list[DueOut]:
     cfg = _cfg(request)
     limit = max(1, min(limit, 50))
     max_new = cfg.new_cards_per_request if max_new is None else max(0, min(max_new, limit))
     with request.app.state.engine.connect() as conn:
+        if session_id is not None:
+            session_row = conn.execute(
+                text(
+                    "select id, concept_id, created_at from study_sessions "
+                    "where id = :sid and user_id = :u"
+                ),
+                {"sid": session_id, "u": cfg.default_user_id},
+            ).one_or_none()
+            if session_row is None:
+                raise HTTPException(404, "study session not found")
+            session_rows = conn.execute(
+                text(
+                    "select q.id as question_id, q.concept_id, c.name as concept_name, "
+                    "q.prompt, q.answer, q.difficulty, s.due_at, (s.question_id is null) as is_new "
+                    "from study_session_items si "
+                    "join questions q on q.id = si.question_id and q.user_id = :u "
+                    "join concepts c on c.id = q.concept_id and c.user_id = :u "
+                    "left join schedule s on s.question_id = q.id and s.user_id = :u "
+                    "where si.session_id = :sid "
+                    "and not exists ("
+                    "  select 1 from attempts a "
+                    "  where a.user_id = :u and a.question_id = q.id and a.answered_at >= :created_at"
+                    ") "
+                    "order by si.seq asc limit :lim"
+                ),
+                {
+                    "sid": session_id,
+                    "u": cfg.default_user_id,
+                    "created_at": session_row.created_at,
+                    "lim": limit,
+                },
+            ).all()
+            return [
+                DueOut(
+                    question_id=r.question_id,
+                    concept_id=r.concept_id,
+                    concept_name=r.concept_name,
+                    prompt=r.prompt,
+                    answer=r.answer,
+                    difficulty=r.difficulty,
+                    due_at=r.due_at,
+                    is_new=r.is_new,
+                )
+                for r in session_rows
+            ]
         rows = due_questions(conn, cfg.default_user_id, _now(request), limit, max_new)
     return [
         DueOut(
@@ -178,6 +229,38 @@ def submit_attempt(body: AttemptIn, request: Request) -> Any:
                 user_id=cfg.default_user_id,
             ),
         )
+        candidate_sessions = conn.execute(
+            text(
+                "select distinct ss.id, ss.created_at "
+                "from study_sessions ss "
+                "join study_session_items si on si.session_id = ss.id "
+                "where ss.user_id = :u and ss.status = 'scheduled' "
+                "and si.question_id = :q "
+                "and (:sid is null or ss.id = :sid)"
+            ),
+            {"u": cfg.default_user_id, "q": body.question_id, "sid": body.session_id},
+        ).all()
+        for sess in candidate_sessions:
+            remaining = conn.execute(
+                text(
+                    "select count(*) from study_session_items si "
+                    "where si.session_id = :sid "
+                    "and not exists ("
+                    "  select 1 from attempts a "
+                    "  where a.user_id = :u and a.question_id = si.question_id "
+                    "  and a.answered_at >= :created_at"
+                    ")"
+                ),
+                {"sid": sess.id, "u": cfg.default_user_id, "created_at": sess.created_at},
+            ).scalar_one()
+            if remaining == 0:
+                conn.execute(
+                    text(
+                        "update study_sessions set status = 'completed', completed_at = :now "
+                        "where id = :sid and user_id = :u and status = 'scheduled'"
+                    ),
+                    {"sid": sess.id, "u": cfg.default_user_id, "now": _now(request)},
+                )
     ATTEMPTS.labels("pass" if body.grade >= 3 else "fail").inc()
     return AttemptOut(attempt_id=attempt_id, duplicate=False)
 
