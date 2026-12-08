@@ -629,6 +629,24 @@ def decide_action(action_id: UUID, body: DecisionIn, request: Request) -> Action
     return ActionOut(action_id=action_id, status=status, tier=int(row.tier))
 
 
+def _approval_reason(action_type: str, payload: dict[str, Any]) -> str:
+    explicit = payload.get("reason")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
+    target = (
+        payload.get("concept_name") or payload.get("topic") or payload.get("title") or "this topic"
+    )
+    if action_type == "generate_quiz":
+        count = payload.get("question_count") or payload.get("count") or 3
+        return f"Generate {count} new practice flashcards for {target}."
+    if action_type == "request_material":
+        return f"Source additional study notes to fill knowledge gaps on {target}."
+    if action_type == "schedule_session":
+        mins = payload.get("estimated_minutes") or 10
+        return f"Schedule a focused {mins}-minute review session for {target}."
+    return f"Recommended follow-up action for {target}."
+
+
 @router.get("/approvals")
 def pending_approvals(request: Request) -> list[dict[str, Any]]:
     user_id = request.app.state.settings.default_user_id
@@ -645,7 +663,13 @@ def pending_approvals(request: Request) -> list[dict[str, Any]]:
             .mappings()
             .all()
         )
-    return [dict(row) for row in rows]
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+        item["reason"] = _approval_reason(str(item.get("action_type", "")), payload)
+        out.append(item)
+    return out
 
 
 @router.get("/sessions")

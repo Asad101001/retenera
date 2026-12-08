@@ -142,7 +142,8 @@ def get_due(
                     "where si.session_id = :sid "
                     "and not exists ("
                     "  select 1 from attempts a "
-                    "  where a.user_id = :u and a.question_id = q.id and a.answered_at >= :created_at"
+                    "  where a.user_id = :u and a.question_id = q.id "
+                    "  and a.answered_at >= :created_at"
                     ") "
                     "order by si.seq asc limit :lim"
                 ),

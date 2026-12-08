@@ -618,7 +618,7 @@
               <button class="btn-soft" style="padding:0.35rem 0.8rem;" onclick="decideAction('${esc(a.id)}', 'reject')">Dismiss</button>
             </div>
           </div>
-          <div class="item-desc">${esc(a.reason)}</div>
+          <div class="item-desc">${esc(a.reason || (a.payload && a.payload.reason) || 'Recommended by your study planner.')}</div>
         </div>
       `).join('');
     }

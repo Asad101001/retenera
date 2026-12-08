@@ -22,10 +22,15 @@ class LearnerHandler:
         mastery = rebuild_concept(conn, event.user_id, payload.concept_id)
         measured = conn.execute(
             text(
-                "update intervention_outcomes set mastery_after = :m, measured_at = now() "
-                "where user_id = :u and concept_id = :c and measured_at is null "
-                "returning strategy, mastery_before, "
-                "(now() - created_at) <= make_interval(days => :window) as in_window"
+                "with latest as ("
+                "  select action_id from intervention_outcomes "
+                "  where user_id = :u and concept_id = :c and measured_at is null "
+                "  order by created_at desc limit 1"
+                ") "
+                "update intervention_outcomes io set mastery_after = :m, measured_at = now() "
+                "from latest where io.action_id = latest.action_id "
+                "returning io.strategy, io.mastery_before, "
+                "(now() - io.created_at) <= make_interval(days => :window) as in_window"
             ),
             {
                 "m": mastery,
@@ -34,6 +39,14 @@ class LearnerHandler:
                 "window": ATTRIBUTION_WINDOW_DAYS,
             },
         ).all()
+        conn.execute(
+            text(
+                "update intervention_outcomes "
+                "set mastery_after = mastery_before, measured_at = now() "
+                "where user_id = :u and concept_id = :c and measured_at is null"
+            ),
+            {"u": event.user_id, "c": payload.concept_id},
+        )
         for outcome in measured:
             if not outcome.in_window:
                 continue
