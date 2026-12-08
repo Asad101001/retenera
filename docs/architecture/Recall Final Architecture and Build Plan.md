@@ -1,10 +1,10 @@
-# Recall: Final Architecture and Build Plan
+# Retenera: Final Architecture and Build Plan
 
 Locked 29 Nov 2026 · Python monorepo · every service in Docker · free-tier LLMs only
 
-## 1. What Recall is
+## 1. What Retenera is
 
-Recall is an autonomous study engine. You drop in lecture PDFs, notes and articles. It turns them into searchable evidence and a map of concepts, measures what you actually know, and acts on the gap: it generates grounded quizzes, schedules reviews, proposes tasks around deadlines, and asks your approval before changing your plan.
+Retenera is an autonomous study engine. You drop in lecture PDFs, notes and articles. It turns them into searchable evidence and a map of concepts, measures what you actually know, and acts on the gap: it generates grounded quizzes, schedules reviews, proposes tasks around deadlines, and asks your approval before changing your plan.
 
 The problem it attacks is collecting without retaining. The project teaches three disciplines in one system: pipelines and messaging (distributed systems), retrieval and agent reliability (agentic AI), and component trade-offs (system design).
 

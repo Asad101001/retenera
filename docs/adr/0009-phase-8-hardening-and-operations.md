@@ -5,7 +5,7 @@
 
 ## Context
 
-With Phases 0–7 complete, Recall needs production-mimic operational hardening:
+With Phases 0–7 complete, Retenera needs production-mimic operational hardening:
 connection pooling, fault-injection tooling, load benchmarks, SLO alert rules, and
 verified backup/restore procedures.
 

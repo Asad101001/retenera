@@ -5,7 +5,7 @@
 
 ## Context
 
-Recall requires a reproducible multi-service Python 3.12 monorepo where every service runs in Docker Compose, shares strongly typed core infrastructure, pins every dependency and image, and validates quality gates on every commit.
+Retenera requires a reproducible multi-service Python 3.12 monorepo where every service runs in Docker Compose, shares strongly typed core infrastructure, pins every dependency and image, and validates quality gates on every commit.
 
 ## Decisions
 
