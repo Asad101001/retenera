@@ -161,15 +161,31 @@ def create_app(
         try:
             with request.app.state.engine.connect() as conn:
                 conn.execute(text("select 1"))
+                unsent = int(
+                    conn.execute(
+                        text("select count(*) from outbox where sent_at is null")
+                    ).scalar_one()
+                )
             checks["postgres"] = "ok"
+            checks["outbox"] = "ok" if unsent < 1000 else f"backlog:{unsent}"
         except Exception as exc:
             checks["postgres"] = f"error: {exc.__class__.__name__}"
+            checks["outbox"] = "unavailable"
         try:
             request.app.state.redis.ping()
             checks["redis"] = "ok"
         except Exception as exc:
             checks["redis"] = f"error: {exc.__class__.__name__}"
-        healthy = all(v == "ok" for v in checks.values())
+        blobstore = getattr(request.app.state, "blobstore", None)
+        if blobstore is not None and hasattr(blobstore, "client") and hasattr(blobstore, "bucket"):
+            try:
+                blobstore.client.head_bucket(Bucket=blobstore.bucket)
+                checks["blobstore"] = "ok"
+            except Exception as exc:
+                checks["blobstore"] = f"error: {exc.__class__.__name__}"
+        healthy = all(
+            v == "ok" or (k == "outbox" and v.startswith("backlog:")) for k, v in checks.items()
+        )
         return JSONResponse(checks, status_code=200 if healthy else 503)
 
     @app.post("/documents", response_model=DocumentOut, status_code=202)

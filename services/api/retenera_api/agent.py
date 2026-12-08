@@ -666,7 +666,8 @@ def pending_approvals(request: Request) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for row in rows:
         item = dict(row)
-        payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+        raw_payload = item.get("payload")
+        payload: dict[str, Any] = raw_payload if isinstance(raw_payload, dict) else {}
         item["reason"] = _approval_reason(str(item.get("action_type", "")), payload)
         out.append(item)
     return out

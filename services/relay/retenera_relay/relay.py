@@ -65,9 +65,6 @@ class Relay:
             rows = claim_unsent(conn, self.batch)
             if not rows:
                 return 0
-            for row in rows:
-                if row.event_type == "document.extracted":
-                    self._dispatch_doc_ready_webhook(row.body)
             pipe = self.redis.pipeline(transaction=False)
             for row in rows:
                 pipe.xadd(row.stream, {"event": row.body})
@@ -75,6 +72,12 @@ class Relay:
             mark_sent(conn, [row.id for row in rows])
         for row in rows:
             OUTBOX_PUBLISHED.labels(row.event_type).inc()
+        for row in rows:
+            if row.event_type == "document.extracted":
+                try:
+                    self._dispatch_doc_ready_webhook(row.body)
+                except httpx.HTTPError as exc:
+                    log.warning("n8n_doc_ready_webhook_failed", error=str(exc))
         log.info("outbox_published", count=len(rows))
         return len(rows)
 
