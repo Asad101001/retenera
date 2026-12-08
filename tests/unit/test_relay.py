@@ -47,7 +47,6 @@ def test_relay_marks_sent_and_publishes_even_when_webhook_fails(
     assert published == 1
     assert marked == [[row.id]]
     redis_mock.pipeline.return_value.execute.assert_called_once()
-    redis_mock.pipeline.assert_not_called()
 
 
 def test_relay_signs_and_marks_sent_after_webhook_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
