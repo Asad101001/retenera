@@ -7,7 +7,7 @@ worker-agent via the durable PostgreSQL `agent_jobs` queue.
 
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -34,12 +34,16 @@ class RunIn(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=128)
 
 
+REJECTION_COOLDOWN_DAYS = 7
+
+
 class CandidateOut(BaseModel):
     candidate_key: str
     action_type: ActionType
     payload: dict[str, Any]
     tier: int
     priority: float
+    estimated_minutes: int = 5
     reason: str
 
 
@@ -90,6 +94,11 @@ def _action_success_weights(conn: Any, user_id: UUID) -> dict[str, float]:
     return weights
 
 
+def _estimate_session_minutes(question_count: int, avg_difficulty: float) -> int:
+    per_question = 1.5 + max(1.0, min(5.0, avg_difficulty)) * 0.35
+    return max(5, int(round(question_count * per_question)))
+
+
 def generate_candidates(
     conn: Any,
     user_id: UUID,
@@ -98,6 +107,7 @@ def generate_candidates(
     request_text: str = "",
     mode: str = "proactive",
     exclude_open: bool = False,
+    available_minutes: int = 30,
 ) -> list[CandidateOut]:
     """Generate a bounded set of typed candidates using database facts only."""
     candidates: list[CandidateOut] = []
@@ -116,10 +126,14 @@ def generate_candidates(
     ).all()
     for row in weak:
         mastery = float(row.mastery)
-        if mastery < 0.65 and int(row.attempts) > 0:
+        attempts = int(row.attempts)
+        if mastery < 0.65 and attempts > 0:
             name_l = str(row.name).lower()
             boost = 0.5 if req_terms and any(t in name_l for t in req_terms) else 0.0
             w = strat_weights.get("review_concept", 1.0)
+            est_mins = 5
+            if est_mins > available_minutes:
+                continue
             candidates.append(
                 CandidateOut(
                     candidate_key=f"review:{row.id}",
@@ -127,25 +141,44 @@ def generate_candidates(
                     payload={"concept_id": str(row.id), "concept_name": row.name},
                     tier=0,
                     priority=round(_priority(1.0, mastery, 1.2 * w) + boost, 6),
-                    reason="Observed mastery is below the review threshold.",
+                    estimated_minutes=est_mins,
+                    reason=(
+                        f"Mastery on '{row.name}' is {round(mastery * 100)}% (below 65% target) "
+                        f"after {attempts} attempt(s); ~{est_mins} min review (weight {w:.2f}x)."
+                    ),
                 )
             )
 
     due = conn.execute(
         text(
-            "select q.concept_id, c.name, count(*) as due_count "
+            "select q.concept_id, c.name, count(*) as due_count, "
+            "coalesce(avg(q.difficulty), 3.0) as avg_diff, "
+            "coalesce(max(ls.mastery), 0.25) as mastery "
             "from question_schedule s join questions q on q.id = s.question_id "
             "join concepts c on c.id = q.concept_id "
+            "left join learner_state ls on ls.user_id = c.user_id and ls.concept_id = c.id "
             "where s.user_id = :u and q.user_id = :u and c.user_id = :u "
             "and s.due_at <= :now "
-            "group by q.concept_id, c.name order by due_count desc limit 20"
+            "group by q.concept_id, c.name order by due_count desc, c.name limit 20"
         ),
         {"u": user_id, "now": now},
     ).all()
     for row in due:
+        raw_due = int(row.due_count)
+        avg_diff = float(getattr(row, 'avg_diff', 3.0))
+        mastery = float(getattr(row, 'mastery', 0.25))
+        per_q = 1.5 + max(1.0, min(5.0, avg_diff)) * 0.35
+        max_fit_questions = int(available_minutes // per_q)
+        if max_fit_questions < 1:
+            continue
+        fit_questions = min(raw_due, max_fit_questions, 10)
+        est_mins = _estimate_session_minutes(fit_questions, avg_diff)
+        if est_mins > available_minutes:
+            continue
         name_l = str(row.name).lower()
         boost = 0.5 if req_terms and any(t in name_l for t in req_terms) else 0.0
         w = strat_weights.get("schedule_session", 1.0)
+        due_factor = min(2.0, 1.0 + fit_questions / 10.0)
         candidates.append(
             CandidateOut(
                 candidate_key=f"session:{row.concept_id}",
@@ -153,14 +186,17 @@ def generate_candidates(
                 payload={
                     "concept_id": str(row.concept_id),
                     "concept_name": row.name,
-                    "due_questions": int(row.due_count),
+                    "due_questions": fit_questions,
+                    "estimated_minutes": est_mins,
                 },
                 tier=1,
-                priority=round(
-                    _priority(1.0, 0.25, min(2.0, 1.0 + int(row.due_count) / 10) * w) + boost,
-                    6,
+                priority=round(_priority(1.0, mastery, due_factor * w) + boost, 6),
+                estimated_minutes=est_mins,
+                reason=(
+                    f"{fit_questions} of {raw_due} due question(s) on '{row.name}' "
+                    f"(mastery {round(mastery * 100)}%, avg difficulty {avg_diff:.1f}/5) "
+                    f"fit into ~{est_mins} min (weight {w:.2f}x)."
                 ),
-                reason="Reviews are due and need a place in the study plan.",
             )
         )
 
@@ -173,6 +209,9 @@ def generate_candidates(
         {"u": user_id},
     ).all()
     for row in missing:
+        est_mins = 5
+        if est_mins > available_minutes:
+            continue
         name_l = str(row.name).lower()
         boost = 0.5 if req_terms and any(t in name_l for t in req_terms) else 0.0
         w = strat_weights.get("generate_quiz", 1.0)
@@ -183,12 +222,15 @@ def generate_candidates(
                 payload={"concept_id": str(row.id), "concept_name": row.name},
                 tier=0,
                 priority=round(0.5 * w + boost, 6),
-                reason="This concept has no grounded review questions yet.",
+                estimated_minutes=est_mins,
+                reason=(
+                    f"New concept '{row.name}' has 0 grounded questions yet; "
+                    f"~{est_mins} min to generate and prime active recall (weight {w:.2f}x)."
+                ),
             )
         )
 
     if mode == "conversational" and req_terms:
-        # Check ALL user concepts before deciding material is missing (not just weak/due ones).
         all_concepts = conn.execute(
             text("select id, name from concepts where user_id = :u limit 200"),
             {"u": user_id},
@@ -207,12 +249,26 @@ def generate_candidates(
                     },
                     tier=0,
                     priority=0.85,
-                    reason="Requested topic is not yet covered in your knowledge base.",
+                    estimated_minutes=5,
+                    reason=f"Requested topic '{topic}' is not yet covered in your knowledge base.",
                 )
             )
 
-    if exclude_open and candidates:
-        open_keys = {
+    cooldown_cutoff = now - timedelta(days=REJECTION_COOLDOWN_DAYS)
+    suppressed_keys: set[str] = set()
+    if candidates:
+        suppressed_keys.update(
+            str(r.candidate_key)
+            for r in conn.execute(
+                text(
+                    "select candidate_key from proposed_actions "
+                    "where user_id = :u and status = 'rejected' and decision_at >= :cutoff"
+                ),
+                {"u": user_id, "cutoff": cooldown_cutoff},
+            )
+        )
+    if exclude_open:
+        suppressed_keys.update(
             str(r.candidate_key)
             for r in conn.execute(
                 text(
@@ -221,10 +277,22 @@ def generate_candidates(
                 ),
                 {"u": user_id},
             )
-        }
-        candidates = [c for c in candidates if c.candidate_key not in open_keys]
+        )
+    if suppressed_keys:
+        candidates = [c for c in candidates if c.candidate_key not in suppressed_keys]
+
     candidates.sort(key=lambda item: (-item.priority, item.candidate_key))
-    return candidates[:8]
+
+    review_bucket = [c for c in candidates if c.action_type in {"review_concept", "schedule_session"}]
+    new_bucket = [c for c in candidates if c.action_type not in {"review_concept", "schedule_session"}]
+    balanced: list[CandidateOut] = []
+    while (review_bucket or new_bucket) and len(balanced) < 8:
+        for _ in range(2):
+            if review_bucket and len(balanced) < 8:
+                balanced.append(review_bucket.pop(0))
+        if new_bucket and len(balanced) < 8:
+            balanced.append(new_bucket.pop(0))
+    return balanced
 
 
 def _enqueue_job(
@@ -333,8 +401,16 @@ def plan_run(
         request_text=body.request,
         mode=body.mode,
         exclude_open=skip_open_duplicates,
+        available_minutes=body.available_minutes,
     )
-    selected = all_candidates[: min(5, max(1, body.available_minutes // 10))]
+    selected: list[CandidateOut] = []
+    remaining_minutes = body.available_minutes
+    for cand in all_candidates:
+        if len(selected) >= 5:
+            break
+        if cand.estimated_minutes <= remaining_minutes:
+            selected.append(cand)
+            remaining_minutes -= cand.estimated_minutes
     if not selected and skip_if_empty:
         return None
     initial_status = "awaiting_approval" if any(item.tier == 1 for item in selected) else "planned"

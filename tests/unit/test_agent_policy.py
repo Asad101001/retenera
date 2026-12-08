@@ -47,7 +47,8 @@ def test_generate_candidates_scopes_due_query_to_user_and_orders_deterministical
     ]
     missing_res = MagicMock()
     missing_res.all.return_value = []
-    conn.execute.side_effect = [strat_res, weak_res, due_res, missing_res]
+    empty_rej = MagicMock(); empty_rej.all.return_value = []
+    conn.execute.side_effect = [strat_res, weak_res, due_res, missing_res, empty_rej]
 
     cands = generate_candidates(conn, USER_ID, datetime(2026, 12, 4, 12, 0, tzinfo=UTC))
     assert len(cands) == 2
@@ -61,7 +62,7 @@ def test_conversational_run_proposes_request_material_when_no_concept_matches() 
     conn = MagicMock()
     empty = MagicMock()
     empty.all.return_value = []
-    conn.execute.side_effect = [empty, empty, empty, empty, empty]
+    conn.execute.side_effect = [empty, empty, empty, empty, empty, empty]
     cands = generate_candidates(
         conn,
         USER_ID,
