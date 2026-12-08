@@ -7,8 +7,8 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from recall_agent.executors import execute_action, is_grounded, sanitize_context
-from recall_agent.worker import AgentWorker, ClaimedJob, LeaseLostError
+from retenera_agent.executors import execute_action, is_grounded, sanitize_context
+from retenera_agent.worker import AgentWorker, ClaimedJob, LeaseLostError
 
 USER_ID = UUID("00000000-0000-0000-0000-000000000001")
 

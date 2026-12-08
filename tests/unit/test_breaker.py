@@ -1,6 +1,6 @@
 """Unit tests for CircuitBreaker."""
 
-from recall_core.breaker import BreakerState, CircuitBreaker
+from retenera_core.breaker import BreakerState, CircuitBreaker
 
 
 def test_breaker_starts_closed() -> None:

@@ -11,9 +11,9 @@ from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
-from recall_api.edge import verify_hmac_signature
-from recall_api.main import create_app
-from recall_core.config import Settings
+from retenera_api.edge import verify_hmac_signature
+from retenera_api.main import create_app
+from retenera_core.config import Settings
 
 USER_ID = UUID("00000000-0000-0000-0000-000000000001")
 
@@ -79,7 +79,7 @@ def test_signed_webhook_rejects_bad_sig_and_dedups_replay() -> None:
     bad = client.post(
         "/edge/webhooks/n8n",
         content=payload,
-        headers={"x-recall-signature": "sha256=bad", "content-type": "application/json"},
+        headers={"x-retenera-signature": "sha256=bad", "content-type": "application/json"},
     )
     assert bad.status_code == 401
 
@@ -87,12 +87,12 @@ def test_signed_webhook_rejects_bad_sig_and_dedups_replay() -> None:
     r1 = client.post(
         "/edge/webhooks/n8n",
         content=payload,
-        headers={"x-recall-signature": good_sig, "content-type": "application/json"},
+        headers={"x-retenera-signature": good_sig, "content-type": "application/json"},
     )
     r2 = client.post(
         "/edge/webhooks/n8n",
         content=payload,
-        headers={"x-recall-signature": good_sig, "content-type": "application/json"},
+        headers={"x-retenera-signature": good_sig, "content-type": "application/json"},
     )
     assert r1.json()["status"] == "accepted"
     assert r2.json()["status"] == "duplicate"

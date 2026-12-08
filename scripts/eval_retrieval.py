@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from uuid import UUID
 
-from recall_api.retrieval import reciprocal_rank_fusion
+from retenera_api.retrieval import reciprocal_rank_fusion
 
 DEFAULT_GOLDEN = (
     Path(__file__).resolve().parents[1] / "evals" / "golden_set" / "retrieval_eval.json"

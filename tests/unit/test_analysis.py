@@ -5,8 +5,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from recall_analysis.extractor import extract_deterministic, extract_with_llm
-from recall_core.llm import LLMResponse, LLMUnavailableError
+from retenera_analysis.extractor import extract_deterministic, extract_with_llm
+from retenera_core.llm import LLMResponse, LLMUnavailableError
 
 
 def test_extract_deterministic_produces_concepts_and_questions() -> None:
@@ -202,8 +202,8 @@ def test_analysis_does_not_write_deferral_records() -> None:
 def test_handler_persists_grounding_fields() -> None:
     from uuid import uuid4
 
-    from recall_analysis.handler import AnalysisHandler
-    from recall_core.events import DocumentEmbedded, make_event
+    from retenera_analysis.handler import AnalysisHandler
+    from retenera_core.events import DocumentEmbedded, make_event
 
     class _Result:
         def __init__(self, rows: list[object] | None = None, scalar: object = None) -> None:

@@ -110,7 +110,7 @@ fire_tick() {
   local name="$1" key="$2"
   curl -s -X POST "$BASE_URL/internal/ticks/$name" \
     -H "content-type: application/json" \
-    -H "x-recall-internal-token: $(internal_token)" \
+    -H "x-retenera-internal-token: $(internal_token)" \
     -d "{\"key\": \"$key\"}"
 }
 

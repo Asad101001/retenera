@@ -1,7 +1,7 @@
-name: recall
+name: retenera
 
 x-app: &app
-  image: recall-app:dev
+  image: retenera-app:dev
   build:
     context: ../..
     dockerfile: infra/docker/app.Dockerfile
@@ -83,7 +83,7 @@ services:
 
   api:
     <<: *app
-    command: ["uvicorn", "recall_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["uvicorn", "retenera_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment: *app-env
     depends_on:
       migrate:
@@ -100,7 +100,7 @@ services:
 
   relay:
     <<: *app
-    command: ["python", "-m", "recall_relay"]
+    command: ["python", "-m", "retenera_relay"]
     environment: *app-env
     depends_on:
       migrate:
@@ -115,7 +115,7 @@ services:
 
   worker-ingest:
     <<: *app
-    command: ["python", "-m", "recall_ingest"]
+    command: ["python", "-m", "retenera_ingest"]
     environment:
       <<: *app-env
       INGEST_ARTIFICIAL_DELAY_SECONDS: ${INGEST_ARTIFICIAL_DELAY_SECONDS:-0}
@@ -136,7 +136,7 @@ services:
 
   worker-analysis:
     <<: *app
-    command: ["python", "-m", "recall_analysis"]
+    command: ["python", "-m", "retenera_analysis"]
     environment: *app-env
     depends_on:
       migrate:
@@ -151,7 +151,7 @@ services:
 
   worker-learner:
     <<: *app
-    command: ["python", "-m", "recall_learner"]
+    command: ["python", "-m", "retenera_learner"]
     environment: *app-env
     depends_on:
       migrate:
@@ -166,7 +166,7 @@ services:
 
   worker-agent:
     <<: *app
-    command: ["python", "-m", "recall_agent"]
+    command: ["python", "-m", "retenera_agent"]
     environment: *app-env
     depends_on:
       migrate:
@@ -183,7 +183,7 @@ services:
     build:
       context: ../..
       dockerfile: infra/docker/ml.Dockerfile
-    image: recall-ml:dev
+    image: retenera-ml:dev
     restart: unless-stopped
     environment:
       MODEL_CACHE_DIR: /models_cache
@@ -215,7 +215,7 @@ services:
       NODE_FUNCTION_ALLOW_BUILTIN: crypto
       NTFY_URL: ${NTFY_URL:-}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-}
-      RECALL_API_URL: http://api:8000
+      RETENERA_API_URL: http://api:8000
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       N8N_DIAGNOSTICS_ENABLED: "false"

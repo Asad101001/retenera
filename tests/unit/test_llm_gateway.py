@@ -7,8 +7,8 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 
-from recall_core.breaker import CircuitBreaker
-from recall_core.llm import (
+from retenera_core.breaker import CircuitBreaker
+from retenera_core.llm import (
     DEFERRAL_STREAM,
     GroqProvider,
     LLMGateway,

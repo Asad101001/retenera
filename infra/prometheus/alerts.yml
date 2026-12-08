@@ -1,24 +1,24 @@
 groups:
-  - name: recall-slos
+  - name: retenera-slos
     rules:
-      - alert: RecallHighApiLatency
-        expr: histogram_quantile(0.95, sum(rate(recall_http_request_seconds_bucket[5m])) by (le)) > 0.5
+      - alert: ReteneraHighApiLatency
+        expr: histogram_quantile(0.95, sum(rate(retenera_http_request_seconds_bucket[5m])) by (le)) > 0.5
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: "API p95 latency exceeded 500ms for 5m"
 
-      - alert: RecallOutboxBacklogHigh
-        expr: recall_outbox_unsent > 100
+      - alert: ReteneraOutboxBacklogHigh
+        expr: retenera_outbox_unsent > 100
         for: 2m
         labels:
           severity: warning
         annotations:
           summary: "Outbox unsent queue depth > 100"
 
-      - alert: RecallStreamPendingStuck
-        expr: sum(recall_stream_pending) > 50
+      - alert: ReteneraStreamPendingStuck
+        expr: sum(retenera_stream_pending) > 50
         for: 5m
         labels:
           severity: critical

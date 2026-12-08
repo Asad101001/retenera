@@ -18,4 +18,4 @@ RUN mkdir -p /models_cache && chown -R app:app /app /models_cache
 USER app
 
 EXPOSE 8001
-CMD ["python", "-m", "recall_ml"]
+CMD ["python", "-m", "retenera_ml"]

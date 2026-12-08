@@ -5,9 +5,9 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from recall_core.outbox import OutboxRow
-from recall_relay import relay as relay_mod
-from recall_relay.relay import Relay, sign_webhook_payload
+from retenera_core.outbox import OutboxRow
+from retenera_relay import relay as relay_mod
+from retenera_relay.relay import Relay, sign_webhook_payload
 
 
 class _FakeEngine:
@@ -80,7 +80,7 @@ def test_relay_signs_and_marks_sent_after_webhook_succeeds(monkeypatch: pytest.M
 
     assert r.publish_batch() == 1
     assert marked == [[row.id]]
-    ts = captured["headers"]["x-recall-timestamp"]
-    assert captured["headers"]["x-recall-signature"] == sign_webhook_payload(
+    ts = captured["headers"]["x-retenera-timestamp"]
+    assert captured["headers"]["x-retenera-signature"] == sign_webhook_payload(
         "test-secret", ts, body
     )

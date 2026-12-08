@@ -15,7 +15,7 @@ UP = [
     )
     """,
     "insert into users (id, email) values "
-    "('00000000-0000-0000-0000-000000000001', 'owner@recall.local')",
+    "('00000000-0000-0000-0000-000000000001', 'owner@retenera.local')",
     """
     create table documents (
         id uuid primary key default gen_random_uuid(),

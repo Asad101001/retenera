@@ -3,8 +3,8 @@ import os
 
 from sqlalchemy import text
 
-from recall_core.db import make_engine
-from recall_core.learning.store import rebuild_user
+from retenera_core.db import make_engine
+from retenera_core.learning.store import rebuild_user
 
 
 def main() -> None:

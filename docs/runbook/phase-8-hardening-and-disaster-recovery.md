@@ -4,9 +4,9 @@
 
 | Signal | Target | Alert Rule |
 |---|---|---|
-| API p95 latency | < 500 ms | `RecallHighApiLatency` |
-| Outbox unsent backlog | < 100 rows | `RecallOutboxBacklogHigh` |
-| Redis Stream pending | < 50 entries | `RecallStreamPendingStuck` |
+| API p95 latency | < 500 ms | `ReteneraHighApiLatency` |
+| Outbox unsent backlog | < 100 rows | `ReteneraOutboxBacklogHigh` |
+| Redis Stream pending | < 50 entries | `ReteneraStreamPendingStuck` |
 
 ## 2. Backup & Restore Drill
 
@@ -20,7 +20,7 @@ Restore into a target database:
 
 ```bash
 docker compose --env-file .env -f infra/compose/docker-compose.yml exec -T postgres \
-  pg_restore -U recall -d recall --clean --if-exists < backups/recall_YYYYMMDD_HHMMSS.dump
+  pg_restore -U retenera -d retenera --clean --if-exists < backups/retenera_YYYYMMDD_HHMMSS.dump
 ```
 
 ## 3. Chaos & Load Testing

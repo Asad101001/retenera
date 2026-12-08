@@ -3,10 +3,10 @@ requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "recall-analysis"
+name = "retenera-analysis"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["recall-core", "httpx==0.29.0"]
+dependencies = ["retenera-core", "httpx==0.29.0"]
 
 [tool.setuptools.packages.find]
-include = ["recall_analysis*"]
+include = ["retenera_analysis*"]

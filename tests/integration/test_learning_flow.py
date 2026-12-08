@@ -8,13 +8,13 @@ import redis as redis_lib
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from recall_api.main import create_app
-from recall_core.blobstore import FilesystemBlobStore
-from recall_core.config import Settings
-from recall_core.learning.store import rebuild_user
-from recall_core.streams import StreamConsumer
-from recall_learner.handler import LearnerHandler
-from recall_relay.relay import Relay
+from retenera_api.main import create_app
+from retenera_core.blobstore import FilesystemBlobStore
+from retenera_core.config import Settings
+from retenera_core.learning.store import rebuild_user
+from retenera_core.streams import StreamConsumer
+from retenera_learner.handler import LearnerHandler
+from retenera_relay.relay import Relay
 
 USER = UUID("00000000-0000-0000-0000-000000000001")
 TOKEN = "test-internal-token"
@@ -106,7 +106,7 @@ def _answer(client: TestClient, question_id: UUID, grade: int, **extra: Any) -> 
 
 
 def _internal() -> dict[str, str]:
-    return {"x-recall-internal-token": TOKEN}
+    return {"x-retenera-internal-token": TOKEN}
 
 
 def _tick(client: TestClient, name: str, key: str) -> Any:
@@ -270,7 +270,7 @@ def test_mastery_endpoint_lists_weakest_first_and_decays(
 
 def test_internal_endpoints_require_the_token(client: TestClient) -> None:
     assert client.post("/internal/ticks/reminders", json={"key": "k"}).status_code == 401
-    bad = {"x-recall-internal-token": "nope"}
+    bad = {"x-retenera-internal-token": "nope"}
     assert (
         client.post("/internal/ticks/reminders", json={"key": "k"}, headers=bad).status_code == 401
     )

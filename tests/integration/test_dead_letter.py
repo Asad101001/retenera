@@ -5,12 +5,12 @@ import pytest
 import redis as redis_lib
 from sqlalchemy import Connection, Engine, text
 
-import recall_ingest.handler as ingest_handler
-from recall_core.dlq import replay_dlq
-from recall_core.events import DocumentChunked, Event, make_event
-from recall_core.outbox import enqueue
-from recall_core.streams import StreamConsumer
-from recall_relay.relay import Relay
+import retenera_ingest.handler as ingest_handler
+from retenera_core.dlq import replay_dlq
+from retenera_core.events import DocumentChunked, Event, make_event
+from retenera_core.outbox import enqueue
+from retenera_core.streams import StreamConsumer
+from retenera_relay.relay import Relay
 
 USER = UUID("00000000-0000-0000-0000-000000000001")
 

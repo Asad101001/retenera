@@ -1,4 +1,4 @@
--e libs/recall_core
+-e libs/retenera_core
 -e services/api
 -e services/relay
 -e services/workers/ingest

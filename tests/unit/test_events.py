@@ -2,14 +2,14 @@ from uuid import uuid4
 
 import pytest
 
-from recall_core.events import (
+from retenera_core.events import (
     DocumentUploaded,
     Event,
     UnknownEventType,
     make_event,
     stream_for,
 )
-from recall_core.logging import correlation_context
+from retenera_core.logging import correlation_context
 
 
 def _uploaded() -> DocumentUploaded:

@@ -3,11 +3,11 @@ requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "recall-api"
+name = "retenera-api"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-  "recall-core",
+  "retenera-core",
   "fastapi==0.165.0",
   "uvicorn==0.55.0",
   "python-multipart==0.0.34",
@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["recall_api*"]
+include = ["retenera_api*"]
 
 [tool.setuptools.package-data]
-recall_api = ["templates/*.html"]
+retenera_api = ["templates/*.html"]

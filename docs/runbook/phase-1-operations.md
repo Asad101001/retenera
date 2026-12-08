@@ -23,7 +23,7 @@
 ## Troubleshooting
 
 ### Documents remain in `UPLOADED`
-1. Check `recall_outbox_unsent` on `relay:9100/metrics` or inspect Postgres:
+1. Check `retenera_outbox_unsent` on `relay:9100/metrics` or inspect Postgres:
    `select count(*) from outbox where sent_at is null;`
 2. Verify `relay` logs (`make logs`) and Redis connectivity (`redis-cli ping`).
 

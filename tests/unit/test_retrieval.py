@@ -7,14 +7,14 @@ from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
-from recall_api.main import create_app
-from recall_api.retrieval import (
+from retenera_api.main import create_app
+from retenera_api.retrieval import (
     QueryResponse,
     build_or_tsquery,
     query_to_hypothesis,
     reciprocal_rank_fusion,
 )
-from recall_core.config import Settings
+from retenera_core.config import Settings
 
 DOC_ID = UUID("11111111-1111-1111-1111-111111111111")
 CHUNK_A = UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
@@ -57,8 +57,8 @@ class TestRetrieveAndGround:
     def test_abstains_when_no_candidates(self) -> None:
         client = self._client()
         with (
-            patch("recall_api.retrieval._ml_embed", return_value=[0.1] * 384),
-            patch("recall_api.retrieval.hybrid_search", return_value=[]),
+            patch("retenera_api.retrieval._ml_embed", return_value=[0.1] * 384),
+            patch("retenera_api.retrieval.hybrid_search", return_value=[]),
         ):
             resp = client.post("/query", json={"query": "What is the outbox?"})
         assert resp.status_code == 200
@@ -83,10 +83,10 @@ class TestRetrieveAndGround:
             )
         ]
         with (
-            patch("recall_api.retrieval._ml_embed", return_value=[0.1] * 384),
-            patch("recall_api.retrieval.hybrid_search", return_value=candidates),
-            patch("recall_api.retrieval._ml_rerank", return_value=[0.9]),
-            patch("recall_api.retrieval._ml_entail", return_value=[0.12]),
+            patch("retenera_api.retrieval._ml_embed", return_value=[0.1] * 384),
+            patch("retenera_api.retrieval.hybrid_search", return_value=candidates),
+            patch("retenera_api.retrieval._ml_rerank", return_value=[0.9]),
+            patch("retenera_api.retrieval._ml_entail", return_value=[0.12]),
         ):
             resp = client.post("/query", json={"query": "Capital of Mars?"})
         assert resp.status_code == 200
@@ -112,10 +112,10 @@ class TestRetrieveAndGround:
             )
         ]
         with (
-            patch("recall_api.retrieval._ml_embed", return_value=[0.1] * 384),
-            patch("recall_api.retrieval.hybrid_search", return_value=candidates),
-            patch("recall_api.retrieval._ml_rerank", return_value=[4.2]),
-            patch("recall_api.retrieval._ml_entail", return_value=[0.91]),
+            patch("retenera_api.retrieval._ml_embed", return_value=[0.1] * 384),
+            patch("retenera_api.retrieval.hybrid_search", return_value=candidates),
+            patch("retenera_api.retrieval._ml_rerank", return_value=[4.2]),
+            patch("retenera_api.retrieval._ml_entail", return_value=[0.91]),
         ):
             resp = client.post("/query", json={"query": "How does the outbox work?"})
         assert resp.status_code == 200
@@ -142,8 +142,8 @@ class TestRetrieveAndGround:
             }
         ]
         with (
-            patch("recall_api.retrieval._ml_embed", side_effect=httpx.ConnectError("ml down")),
-            patch("recall_api.retrieval.lexical_search", return_value=fts_rows),
+            patch("retenera_api.retrieval._ml_embed", side_effect=httpx.ConnectError("ml down")),
+            patch("retenera_api.retrieval.lexical_search", return_value=fts_rows),
         ):
             resp = client.post("/query", json={"query": "Why is HNSW indexing fast?"})
         assert resp.status_code == 200

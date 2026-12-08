@@ -1,6 +1,6 @@
 import pytest
 
-from recall_ingest.extract import ExtractionError, extract_pdf
+from retenera_ingest.extract import ExtractionError, extract_pdf
 
 
 def test_extracts_text_per_page(lecture_pdf: bytes) -> None:

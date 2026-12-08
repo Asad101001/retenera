@@ -9,9 +9,9 @@ Usage::
 import argparse
 import sys
 
-from recall_core.config import get_settings
-from recall_core.db import make_redis
-from recall_core.dlq import dlq_stream, replay_dlq
+from retenera_core.config import get_settings
+from retenera_core.db import make_redis
+from retenera_core.dlq import dlq_stream, replay_dlq
 
 
 def main() -> int:

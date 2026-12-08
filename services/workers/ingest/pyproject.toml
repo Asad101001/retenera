@@ -3,10 +3,10 @@ requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "recall-ingest"
+name = "retenera-ingest"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["recall-core", "pymupdf==2.2", "httpx==0.29.0"]
+dependencies = ["retenera-core", "pymupdf==2.2", "httpx==0.29.0"]
 
 [tool.setuptools.packages.find]
-include = ["recall_ingest*"]
+include = ["retenera_ingest*"]

@@ -12,11 +12,11 @@
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [240, 300],
-      "webhookId": "recall-doc-ready"
+      "webhookId": "retenera-doc-ready"
     },
     {
       "parameters": {
-        "jsCode": "const crypto = require('crypto');\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst body = item.json.body || item.json;\nconst secret = $env.N8N_HMAC_SECRET || '';\n\nif (secret) {\n  const ts = headers['x-recall-timestamp'] || '';\n  const sig = (headers['x-recall-signature'] || '').replace(/^sha256=/, '');\n  const raw = typeof item.binary?.data === 'string' ? item.binary.data : JSON.stringify(body);\n  const expected = crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');\n  if (!sig || !ts || expected.length !== sig.length || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig))) {\n    throw new Error('Invalid HMAC signature');\n  }\n}\n\nconst payload = body.payload || {};\nconst text = `Retenera: document ${payload.document_id || 'unknown'} extracted (${payload.page_count || 0} pages, ${payload.char_count || 0} chars).`;\nreturn [{ json: { text, document_id: payload.document_id, correlation_id: body.correlation_id || '' } }];"
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst body = item.json.body || item.json;\nconst secret = $env.N8N_HMAC_SECRET || '';\n\nif (secret) {\n  const ts = headers['x-retenera-timestamp'] || '';\n  const sig = (headers['x-retenera-signature'] || '').replace(/^sha256=/, '');\n  const raw = typeof item.binary?.data === 'string' ? item.binary.data : JSON.stringify(body);\n  const expected = crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');\n  if (!sig || !ts || expected.length !== sig.length || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig))) {\n    throw new Error('Invalid HMAC signature');\n  }\n}\n\nconst payload = body.payload || {};\nconst text = `Retenera: document ${payload.document_id || 'unknown'} extracted (${payload.page_count || 0} pages, ${payload.char_count || 0} chars).`;\nreturn [{ json: { text, document_id: payload.document_id, correlation_id: body.correlation_id || '' } }];"
       },
       "id": "verify-hmac",
       "name": "Verify HMAC & Format",
@@ -54,5 +54,5 @@
   },
   "active": false,
   "settings": { "executionOrder": "v1" },
-  "tags": [{ "name": "recall-phase-1" }]
+  "tags": [{ "name": "retenera-phase-1" }]
 }

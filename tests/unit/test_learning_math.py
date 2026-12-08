@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from recall_core.learning import (
+from retenera_core.learning import (
     MIN_EASE,
     ScheduleState,
     apply_sm2,

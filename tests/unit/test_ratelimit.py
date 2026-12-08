@@ -2,7 +2,7 @@
 
 import pytest
 
-from recall_core.ratelimit import TokenBucket
+from retenera_core.ratelimit import TokenBucket
 
 
 def test_token_bucket_enforces_capacity() -> None:

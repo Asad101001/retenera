@@ -1,7 +1,7 @@
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from recall_core.config import get_settings
+from retenera_core.config import get_settings
 
 
 def run_migrations() -> None:

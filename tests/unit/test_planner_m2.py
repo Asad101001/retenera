@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from recall_api.agent import generate_candidates
+from retenera_api.agent import generate_candidates
 
 
 class _FakeResult:

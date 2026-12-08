@@ -31,7 +31,7 @@ jobs:
 
       - name: Verify metrics endpoints
         run: |
-          curl -sfL http://localhost:8080/metrics | grep -q recall_http_request_seconds
+          curl -sfL http://localhost:8080/metrics | grep -q retenera_http_request_seconds
 
       - name: Dump logs on failure
         if: failure()

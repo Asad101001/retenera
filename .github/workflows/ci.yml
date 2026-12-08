@@ -41,9 +41,9 @@ jobs:
       postgres:
         image: pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: recall
-          POSTGRES_PASSWORD: recall
-          POSTGRES_DB: recall_test
+          POSTGRES_USER: retenera
+          POSTGRES_PASSWORD: retenera
+          POSTGRES_DB: retenera_test
         ports:
           - 5432:5432
         options: >-
@@ -77,6 +77,6 @@ jobs:
       - name: Run integration and invariant tests
         env:
           REQUIRE_INTEGRATION: "1"
-          TEST_DATABASE_URL: postgresql+psycopg://recall:recall@localhost:5432/recall_test
+          TEST_DATABASE_URL: postgresql+psycopg://retenera:retenera@localhost:5432/retenera_test
           TEST_REDIS_URL: redis://localhost:6379/15
         run: .venv/bin/pytest tests/integration tests/invariants

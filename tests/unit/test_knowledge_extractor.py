@@ -1,6 +1,6 @@
 """Unit tests for the upgraded deterministic concept/prerequisite extractor."""
 
-from recall_analysis.extractor import (
+from retenera_analysis.extractor import (
     canonical_concept_key,
     extract_deterministic,
     has_prerequisite_cue,

@@ -8,10 +8,10 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from recall_agent.worker import AgentWorker
-from recall_api.main import create_app
-from recall_core.blobstore import FilesystemBlobStore
-from recall_core.config import Settings
+from retenera_agent.worker import AgentWorker
+from retenera_api.main import create_app
+from retenera_core.blobstore import FilesystemBlobStore
+from retenera_core.config import Settings
 
 DEFAULT_USER = UUID("00000000-0000-0000-0000-000000000001")
 

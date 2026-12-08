@@ -7,13 +7,13 @@ extend-exclude = ["db/migrations/versions"]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["recall_core", "recall_api", "recall_relay", "recall_ingest", "recall_analysis", "recall_learner", "recall_agent"]
+known-first-party = ["retenera_core", "retenera_api", "retenera_relay", "retenera_ingest", "retenera_analysis", "retenera_learner", "retenera_agent"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
-mypy_path = "libs/recall_core:services/api:services/relay:services/workers/ingest:services/workers/analysis:services/workers/learner:services/workers/agent"
-packages = ["recall_core", "recall_api", "recall_relay", "recall_ingest", "recall_analysis", "recall_learner", "recall_agent"]
+mypy_path = "libs/retenera_core:services/api:services/relay:services/workers/ingest:services/workers/analysis:services/workers/learner:services/workers/agent"
+packages = ["retenera_core", "retenera_api", "retenera_relay", "retenera_ingest", "retenera_analysis", "retenera_learner", "retenera_agent"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
@@ -21,12 +21,12 @@ module = ["pymupdf.*", "minio.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["recall_ingest.extract"]
+module = ["retenera_ingest.extract"]
 disallow_untyped_calls = false
 disable_error_code = ["attr-defined"]
 
 [[tool.mypy.overrides]]
-module = ["recall_core.streams"]
+module = ["retenera_core.streams"]
 disallow_untyped_calls = false
 
 [tool.pytest.ini_options]

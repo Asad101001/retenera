@@ -1,11 +1,11 @@
-"""Locust load test suite for Recall API (run with: locust -f scripts/locustfile.py)."""
+"""Locust load test suite for Retenera API (run with: locust -f scripts/locustfile.py)."""
 
 from __future__ import annotations
 
 from locust import HttpUser, between, task
 
 
-class RecallUser(HttpUser):
+class ReteneraUser(HttpUser):
     wait_time = between(0.5, 2.0)
 
     @task(4)

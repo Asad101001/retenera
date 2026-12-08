@@ -20,7 +20,7 @@ Accepted.
 
 **Reminders are pulled by n8n.** A reminder tick creates at most one `reminders` row per user per 6 hour bucket. n8n W3 lists pending reminders, sends them to Telegram and marks them delivered. Delivery to Telegram is at-least-once, and marking delivered is idempotent. No inbound webhook or public URL is needed.
 
-**Internal auth.** n8n calls the API with `x-recall-internal-token`. The endpoints fail closed with 503 when no token is configured. HMAC with timestamps was considered and deferred: it needs a crypto-enabled Code node and adds little on a local network.
+**Internal auth.** n8n calls the API with `x-retenera-internal-token`. The endpoints fail closed with 503 when no token is configured. HMAC with timestamps was considered and deferred: it needs a crypto-enabled Code node and adds little on a local network.
 
 ## Consequences
 

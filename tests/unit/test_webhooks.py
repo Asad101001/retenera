@@ -3,8 +3,8 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from recall_core.events import DocumentExtracted, make_event
-from recall_core.webhooks import send_signed_webhook, sign_payload, verify_signature
+from retenera_core.events import DocumentExtracted, make_event
+from retenera_core.webhooks import send_signed_webhook, sign_payload, verify_signature
 
 
 def test_sign_and_verify_roundtrip() -> None:

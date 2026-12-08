@@ -22,7 +22,7 @@ without calling an LLM.
 4. **NLI entailment gate & abstention**: Score each top-`k` passage against the query via
    `POST /entail` (`nli-MiniLM2-L6-H768`). If `max(entailment_probs) < 0.35` (or no
    candidates match), abstain (`abstained=true`, `results=[]`) and increment
-   `recall_retrieval_abstentions_total`.
+   `retenera_retrieval_abstentions_total`.
 5. **Golden-set eval gate**: `evals/golden_set/retrieval_eval.json` +
    `scripts/eval_retrieval.py` gates CI on MRR@5 >= 0.4 and abstention accuracy >= 0.8.
 

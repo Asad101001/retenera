@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Retenera — Active Recall Studio</title>
+  <style>
+    :root {
+      --obsidian: #18191c;
+      --obsidian-soft: #23252a;
+      --canvas: #e9ebee;
+      --card: #ffffff;
+      --card-muted: #f4f5f7;
+      --lime: #d4f066;
+      --lavender: #bdb5fa;
+      --lavender-soft: #eae7fe;
+      --ink: #18191c;
+      --muted: #71757f;
+      --border: #e2e4e9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--obsidian);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+    .app-shell { display: grid; grid-template-columns: 235px 1fr; min-height: 100vh; }
+    @media (max-width: 860px) { .app-shell { grid-template-columns: 1fr; } }
+    .sidebar {
+      background: var(--obsidian);
+      color: #fff;
+      padding: 1.5rem 1rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 0.65rem; padding: 0.25rem 0.65rem;
+      font-size: 1.25rem; font-weight: 800; color: #fff; text-decoration: none;
+    }
+    .brand-mark {
+      width: 28px; height: 28px; border-radius: 9px; background: var(--lime);
+      color: var(--obsidian); display: grid; place-items: center; font-weight: 900;
+    }
+    .nav-list { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 1.25rem; }
+    .nav-item {
+      display: flex; align-items: center; gap: 0.65rem; padding: 0.72rem 0.95rem;
+      border-radius: 999px; color: #a1a5b0; text-decoration: none; font-size: 0.88rem; font-weight: 500;
+    }
+    .nav-item:hover { color: #fff; background: var(--obsidian-soft); }
+    .nav-item.active { background: #fff; color: var(--obsidian); font-weight: 700; }
+
+    .main-canvas {
+      background: var(--canvas);
+      border-radius: 28px 0 0 28px;
+      margin: 0.65rem 0.65rem 0.65rem 0;
+      padding: 1.75rem 2rem;
+    }
+    .wrap { max-width: 780px; margin: 0 auto; }
+    .header-bar {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem;
+    }
+    .pill {
+      padding: 0.25rem 0.7rem; border-radius: 999px; font-size: 0.76rem; font-weight: 700;
+    }
+    .pill-lime { background: var(--lime); color: var(--obsidian); }
+    .pill-lav { background: var(--lavender); color: var(--obsidian); }
+
+    .card {
+      background: var(--card); border-radius: 24px; padding: 1.75rem;
+      box-shadow: 0 4px 16px rgba(24,25,28,0.04);
+    }
+    .prompt { font-size: 1.22rem; font-weight: 700; line-height: 1.5; margin: 1rem 0 1.25rem; }
+    textarea {
+      width: 100%; min-height: 85px; background: var(--card-muted); border: 1px solid var(--border);
+      border-radius: 16px; padding: 0.8rem; font-family: inherit; font-size: 0.92rem; margin-bottom: 1rem;
+    }
+    .answer-box {
+      background: var(--obsidian); color: #f8fafc; border-radius: 18px; padding: 1.15rem; margin-top: 1rem;
+    }
+    .evidence {
+      background: var(--obsidian-soft); border-radius: 12px; padding: 0.75rem 0.9rem;
+      font-size: 0.84rem; color: #cbd5e1; margin-top: 0.75rem;
+    }
+    .btn-obsidian {
+      background: var(--obsidian); color: #fff; border: none; border-radius: 999px;
+      padding: 0.68rem 1.3rem; font-size: 0.88rem; font-weight: 700; cursor: pointer;
+    }
+    .grades {
+      display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.45rem; margin-top: 1.2rem;
+    }
+    @media (max-width: 640px) { .grades { grid-template-columns: repeat(3, 1fr); } }
+    .g-btn {
+      border: 1.5px solid var(--border); background: var(--card-muted); border-radius: 16px;
+      padding: 0.65rem 0.35rem; cursor: pointer; font-weight: 800; font-size: 0.85rem; color: var(--obsidian);
+    }
+    .g-btn:hover { background: var(--lime); border-color: var(--obsidian); }
+    .g-btn span { display: block; font-size: 0.68rem; font-weight: 500; color: var(--muted); margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div>
+        <a href="/" class="brand"><span class="brand-mark">R</span><span>retenera</span></a>
+        <nav class="nav-list">
+          <a href="/" class="nav-item"><span>⊞</span> Overview</a>
+          <a href="/review" class="nav-item active"><span>⚡</span> Active Recall</a>
+        </nav>
+      </div>
+    </aside>
+
+    <main class="main-canvas">
+      <div class="wrap">
+        <div class="header-bar">
+          <div>
+            <h1 style="margin:0;font-size:1.75rem;font-weight:800;">Active Recall Studio</h1>
+            <p style="margin:0.2rem 0 0;color:var(--muted);font-size:0.85rem;">Press Space to reveal · Keys 0–5 to grade FSRS</p>
+          </div>
+          <div style="display:flex;gap:0.5rem;">
+            <span class="pill pill-lime" id="badge-due">Due: —</span>
+            <span class="pill pill-lav" id="badge-new">New: —</span>
+          </div>
+        </div>
+
+        <div id="stage" class="card">Loading next FSRS card…</div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    let current = null;
+    let revealed = false;
+
+    function esc(s) {
+      const d = document.createElement('div');
+      d.textContent = s == null ? '' : String(s);
+      return d.innerHTML;
+    }
+
+    async function refreshStats() {
+      const s = await fetch('/summary').then(r => r.json());
+      document.getElementById('badge-due').textContent = `Due: ${s.due}`;
+      document.getElementById('badge-new').textContent = `New: ${s.new_available}`;
+    }
+
+    async function nextCard() {
+      revealed = false;
+      await refreshStats();
+      const res = await fetch('/review/next').then(r => r.json());
+      const stage = document.getElementById('stage');
+      if (!res.item) {
+        current = null;
+        stage.innerHTML = `<div style="text-align:center;padding:2rem;">
+          <h2>Queue Clear!</h2>
+          <p style="color:var(--muted);">No due or new questions remaining right now.</p>
+          <a href="/" class="btn-obsidian" style="text-decoration:none;display:inline-block;margin-top:0.5rem;">Return to Overview</a>
+        </div>`;
+        return;
+      }
+      current = res.item;
+      stage.innerHTML = `
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+          <span class="pill pill-lav">${esc(current.concept_name)}</span>
+          <span class="pill pill-lime">${esc(current.difficulty)} · ${esc(current.question_type)}</span>
+        </div>
+        <div class="prompt">${esc(current.prompt)}</div>
+        <textarea id="user-try" placeholder="Write your recall attempt before revealing (optional)..."></textarea>
+        <div id="reveal-area">
+          <button id="reveal-btn" class="btn-obsidian" onclick="reveal()">Show answer [Space]</button>
+        </div>
+      `;
+    }
+
+    function reveal() {
+      if (!current || revealed) return;
+      revealed = true;
+      document.getElementById('reveal-area').innerHTML = `
+        <div class="answer-box">
+          <div style="font-size:0.72rem;text-transform:uppercase;color:var(--lime);font-weight:800;margin-bottom:0.35rem;">Reference Answer</div>
+          <div style="line-height:1.55;">${esc(current.answer)}</div>
+          ${current.evidence_quote ? `<div class="evidence"><strong>Citation:</strong> “${esc(current.evidence_quote)}”</div>` : ''}
+        </div>
+        <div class="grades">
+          <button class="g-btn" onclick="submitGrade(0)">0<span>Blackout</span></button>
+          <button class="g-btn" onclick="submitGrade(1)">1<span>Wrong</span></button>
+          <button class="g-btn" onclick="submitGrade(2)">2<span>Hard Miss</span></button>
+          <button class="g-btn" onclick="submitGrade(3)">3<span>Hard</span></button>
+          <button class="g-btn" onclick="submitGrade(4)">4<span>Good</span></button>
+          <button class="g-btn" onclick="submitGrade(5)">5<span>Easy</span></button>
+        </div>
+      `;
+    }
+
+    async function submitGrade(grade) {
+      if (!current) return;
+      await fetch(`/review/${current.question_id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ grade })
+      });
+      await nextCard();
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (document.activeElement && document.activeElement.tagName === 'TEXTAREA') return;
+      if (e.code === 'Space' && !revealed && current) { e.preventDefault(); reveal(); }
+      else if (revealed && ['0','1','2','3','4','5'].includes(e.key)) { submitGrade(parseInt(e.key, 10)); }
+    });
+
+    nextCard();
+  </script>
+</body>
+</html>

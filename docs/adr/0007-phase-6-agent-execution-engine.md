@@ -16,7 +16,7 @@ the first 3 words of a sentence as the concept name.
 1. **PostgreSQL Durable Job Queue (`agent_jobs`)**: Migration `0006` adds `agent_jobs`
    with `status in ('queued', 'running', 'completed', 'failed')`, `lease_owner`,
    `lease_expires_at`, `attempts`, and `max_attempts`.
-2. **Safe Claiming & Crash Recovery (`recall_agent.worker.AgentWorker`)**:
+2. **Safe Claiming & Crash Recovery (`retenera_agent.worker.AgentWorker`)**:
    - Claims jobs with `FOR UPDATE SKIP LOCKED` across `status = 'queued'` or expired
      leases (`status = 'running' and lease_expires_at < now()`).
    - Executes inside the closed 4-action space (`review_concept`, `generate_quiz`,
@@ -25,7 +25,7 @@ the first 3 words of a sentence as the concept name.
 3. **Prompt-Injection Guard**: `sanitize_context()` strips directive patterns from
    untrusted document chunks before quiz generation.
 4. **Knowledge Quality**:
-   - `recall_analysis.extractor.extract_deterministic` prioritizes explicit definitions,
+   - `retenera_analysis.extractor.extract_deterministic` prioritizes explicit definitions,
      capitalized technical phrases, and TF-weighted non-stopword terms.
    - `AnalysisHandler.on_document_embedded` processes all chunks and records
      `evidence_chunk_id` + `confidence` + `prerequisite` cues on `concept_edges`.

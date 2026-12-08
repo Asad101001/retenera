@@ -3,10 +3,10 @@ requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "recall-learner"
+name = "retenera-learner"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["recall-core"]
+dependencies = ["retenera-core"]
 
 [tool.setuptools.packages.find]
-include = ["recall_learner*"]
+include = ["retenera_learner*"]

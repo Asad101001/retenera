@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "path": "recall-capture",
+        "path": "retenera-capture",
         "httpMethod": "POST",
         "responseMode": "onReceived"
       },
@@ -16,7 +16,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{$env.RECALL_API_URL || 'http://api:8000'}}/edge/capture",
+        "url": "={{$env.RETENERA_API_URL || 'http://api:8000'}}/edge/capture",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ title: $json.body.title || 'Captured Note', content: $json.body.content, source_url: $json.body.source_url || null }) }}"

@@ -9,7 +9,7 @@ Retenera requires a reproducible multi-service Python 3.12 monorepo where every 
 
 ## Decisions
 
-1. **Monorepo layout with shared `recall-core` package**: Services (`api`, `relay`, `workers/ingest`) live under `services/` as independent installable distributions sharing `libs/recall_core`.
+1. **Monorepo layout with shared `retenera-core` package**: Services (`api`, `relay`, `workers/ingest`) live under `services/` as independent installable distributions sharing `libs/retenera_core`.
 2. **PostgreSQL 16 (`pgvector`) + raw SQL Alembic migrations**: `db/migrations/versions/0001_initial.py` initializes `vector`, `users`, `documents`, `outbox`, and `processed_events` with explicit DDL so index and constraint semantics stay transparent. Separate `n8n` database is created on container initialization via `infra/postgres/init.sql`.
 3. **Structured observability from day one**: `structlog` JSON logs carry `service` and `correlation_id`, OpenTelemetry exports optional OTLP HTTP spans (`OTEL_EXPORTER_OTLP_ENDPOINT`), and `prometheus-client` exposes `/metrics` across API, relay, and workers.
 4. **Profiled Compose stack**: Core runtime services run under the default profile, while `prometheus`, `grafana`, and `jaeger` live under `--profile obs`.

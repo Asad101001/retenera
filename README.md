@@ -3,7 +3,7 @@
 > **Turn material into mastery.**  
 > An autonomous, event-driven study engine that transforms lecture PDFs and notes into searchable evidence, concept graphs, spaced-repetition reviews, and bounded agentic study plans.
 
-*(Internal Python packages retain the `recall_*` namespace while the public product and repository identity are **Retenera**.)*
+*(Internal Python packages retain the `retenera_*` namespace while the public product and repository identity are **Retenera**.)*
 
 ---
 

@@ -9,13 +9,13 @@ from alembic.config import Config
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import OperationalError
 
-from recall_core.blobstore import FilesystemBlobStore
-from recall_core.config import get_settings
+from retenera_core.blobstore import FilesystemBlobStore
+from retenera_core.config import get_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
 DB_URL = os.environ.get(
-    "TEST_DATABASE_URL", "postgresql+psycopg://recall:recall@localhost:5432/recall_test"
+    "TEST_DATABASE_URL", "postgresql+psycopg://retenera:retenera@localhost:5432/retenera_test"
 )
 REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 REQUIRE_INTEGRATION = os.environ.get("REQUIRE_INTEGRATION") == "1"

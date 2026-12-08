@@ -6,7 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import Engine, text
 
-from recall_api.retrieval import hybrid_search
+from retenera_api.retrieval import hybrid_search
 
 DEFAULT_USER = UUID("00000000-0000-0000-0000-000000000001")
 

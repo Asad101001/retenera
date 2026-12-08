@@ -1,0 +1,19 @@
+{% if documents %}
+  <table>
+    <thead>
+      <tr><th>Title</th><th>Status</th><th>Chunks</th><th>Created</th></tr>
+    </thead>
+    <tbody>
+    {% for d in documents %}
+      <tr>
+        <td><strong>{{ d.title }}</strong></td>
+        <td><span class="pill {{ 'pill-lime' if d.status == 'ready' else 'pill-lav' }}">{{ d.status }}</span></td>
+        <td class="mono">{{ d.chunk_count }}</td>
+        <td class="mono muted">{{ d.created_at }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <div class="empty-state">No documents uploaded yet. Upload a PDF or capture a note above to populate your knowledge graph.</div>
+{% endif %}

@@ -7,8 +7,8 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from recall_core.streams import DeadLetter
-from recall_ingest.handler import IngestHandler
+from retenera_core.streams import DeadLetter
+from retenera_ingest.handler import IngestHandler
 
 DOCUMENT_ID = UUID("11111111-1111-1111-1111-111111111111")
 USER_ID = UUID("00000000-0000-0000-0000-000000000001")
@@ -56,7 +56,7 @@ class TestOnDocumentChunked:
         fake_embedding = [[0.1] * 384]
         with (
             patch.object(handler, "_call_embed", return_value=fake_embedding) as mock_embed,
-            patch("recall_ingest.handler.enqueue") as mock_enqueue,
+            patch("retenera_ingest.handler.enqueue") as mock_enqueue,
         ):
             handler.on_document_chunked(conn, event)
 

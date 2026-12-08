@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from recall_core.retry import RetryExhausted, retry_with_backoff
+from retenera_core.retry import RetryExhausted, retry_with_backoff
 
 
 class TestRetryWithBackoff:

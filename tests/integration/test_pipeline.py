@@ -7,12 +7,12 @@ import redis as redis_lib
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from recall_api.main import create_app
-from recall_core.blobstore import FilesystemBlobStore
-from recall_core.config import Settings
-from recall_core.streams import StreamConsumer
-from recall_ingest.handler import IngestHandler
-from recall_relay.relay import Relay
+from retenera_api.main import create_app
+from retenera_core.blobstore import FilesystemBlobStore
+from retenera_core.config import Settings
+from retenera_core.streams import StreamConsumer
+from retenera_ingest.handler import IngestHandler
+from retenera_relay.relay import Relay
 
 
 @pytest.fixture

@@ -24,7 +24,7 @@ Phase 1 delivered a walking skeleton that extracts text from uploaded PDFs and p
 
 ## Decision
 
-### Chunking (`recall_ingest/chunking.py`)
+### Chunking (`retenera_ingest/chunking.py`)
 
 - **Paragraph-first, then word-budget**: split each page on blank lines, accumulate
   paragraphs until `max_words=400` is reached (≈ 512 tokens for English prose).
@@ -96,9 +96,9 @@ Each stage is idempotent via `status` field and `on conflict do nothing` on `chu
 - [x] ADR written
 - [x] Migration `0002_chunks.py` with HNSW + GIN tsvector indexes
 - [x] `chunking.py` — no empty chunks, overlap correct, boundary-safe
-- [x] `recall_ml` service — `/embed`, `/rerank`, `/entail`, `/health`
-- [x] Retry helper in `recall_core.retry`
-- [x] DLQ module in `recall_core.dlq`
+- [x] `retenera_ml` service — `/embed`, `/rerank`, `/entail`, `/health`
+- [x] Retry helper in `retenera_core.retry`
+- [x] DLQ module in `retenera_core.dlq`
 - [x] `replay_dlq.py` script
 - [x] Unit tests: chunking invariants, retry, DLQ, ML endpoint mock
 - [x] Integration test: UPLOADED → EMBEDDED pipeline

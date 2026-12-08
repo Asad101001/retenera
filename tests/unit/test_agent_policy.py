@@ -9,9 +9,9 @@ from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
-from recall_api.agent import generate_candidates
-from recall_api.main import create_app
-from recall_core.config import Settings
+from retenera_api.agent import generate_candidates
+from retenera_api.main import create_app
+from retenera_core.config import Settings
 
 USER_ID = UUID("00000000-0000-0000-0000-000000000001")
 

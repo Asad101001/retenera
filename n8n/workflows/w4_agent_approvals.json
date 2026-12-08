@@ -15,7 +15,7 @@
     },
     {
       "parameters": {
-        "url": "={{$env.RECALL_API_URL || 'http://api:8000'}}/agent/approvals",
+        "url": "={{$env.RETENERA_API_URL || 'http://api:8000'}}/agent/approvals",
         "options": {}
       },
       "id": "w4-fetch-approvals",
@@ -72,7 +72,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{($env.RECALL_API_URL || 'http://api:8000') + '/agent/actions/' + $json.body.action_id + '/decision'}}",
+        "url": "={{($env.RETENERA_API_URL || 'http://api:8000') + '/agent/actions/' + $json.body.action_id + '/decision'}}",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ decision: $json.body.decision }) }}"

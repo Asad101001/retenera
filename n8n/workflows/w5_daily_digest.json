@@ -15,7 +15,7 @@
     },
     {
       "parameters": {
-        "url": "={{$env.RECALL_API_URL || 'http://api:8000'}}/edge/digest",
+        "url": "={{$env.RETENERA_API_URL || 'http://api:8000'}}/edge/digest",
         "options": {}
       },
       "id": "w5-get-digest",

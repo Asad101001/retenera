@@ -5,9 +5,9 @@ from uuid import uuid4
 import redis as redis_lib
 from sqlalchemy import Engine, text
 
-from recall_core.events import DocumentUploaded, make_event
-from recall_core.outbox import enqueue
-from recall_relay.relay import Relay
+from retenera_core.events import DocumentUploaded, make_event
+from retenera_core.outbox import enqueue
+from retenera_relay.relay import Relay
 
 
 def _enqueue(engine: Engine, count: int) -> None:

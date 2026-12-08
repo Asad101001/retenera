@@ -3,7 +3,7 @@ import functools
 import httpx
 import pytest
 
-import recall_core.llm as llm
+import retenera_core.llm as llm
 
 
 def _patch_client(monkeypatch: pytest.MonkeyPatch, handler: httpx.MockTransport) -> None:

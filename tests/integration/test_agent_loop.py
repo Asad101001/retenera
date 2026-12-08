@@ -7,12 +7,12 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Engine, text
 
-from recall_agent.worker import AgentWorker
-from recall_api.agent import _action_success_weights
-from recall_api.ticks import run_nightly
-from recall_core.config import Settings
-from recall_core.events import AttemptSubmitted, make_event
-from recall_learner.handler import LearnerHandler
+from retenera_agent.worker import AgentWorker
+from retenera_api.agent import _action_success_weights
+from retenera_api.ticks import run_nightly
+from retenera_core.config import Settings
+from retenera_core.events import AttemptSubmitted, make_event
+from retenera_learner.handler import LearnerHandler
 
 USER = UUID("00000000-0000-0000-0000-000000000001")
 CFG = Settings(default_user_id=USER)

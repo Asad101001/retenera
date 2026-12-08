@@ -1,6 +1,6 @@
 """Unit tests for the chunking module — no network, no DB."""
 
-from recall_ingest.chunking import chunk_pages
+from retenera_ingest.chunking import chunk_pages
 
 
 class TestChunkPages:

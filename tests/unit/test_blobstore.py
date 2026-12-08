@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from recall_core.blobstore import FilesystemBlobStore
+from retenera_core.blobstore import FilesystemBlobStore
 
 
 def test_roundtrip(tmp_path: Path) -> None:
