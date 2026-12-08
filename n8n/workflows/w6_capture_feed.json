@@ -11,7 +11,11 @@
       "name": "Capture Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [240, 300]
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "retenera-capture"
     },
     {
       "parameters": {
@@ -25,12 +29,27 @@
       "name": "POST /edge/capture",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [500, 300]
+      "position": [
+        500,
+        300
+      ]
     }
   ],
   "connections": {
-    "Capture Webhook": {"main": [[{"node": "POST /edge/capture", "type": "main", "index": 0}]]}
+    "Capture Webhook": {
+      "main": [
+        [
+          {
+            "node": "POST /edge/capture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
   "active": false,
-  "settings": {"executionOrder": "v1"}
+  "settings": {
+    "executionOrder": "v1"
+  }
 }
