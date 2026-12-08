@@ -129,20 +129,55 @@
       return d.innerHTML;
     }
 
+    let submitting = false;
+    let currentAttemptId = null;
+
+    async function requestJson(url, options = {}) {
+      const response = await fetch(url, options);
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        const detail = body && (body.detail || body.message);
+        throw new Error(detail || `Request failed (${response.status})`);
+      }
+      return body;
+    }
+
     async function refreshStats() {
-      const s = await fetch('/summary').then(r => r.json());
-      document.getElementById('badge-due').textContent = `Due: ${s.due}`;
-      document.getElementById('badge-new').textContent = `New: ${s.new_available}`;
+      try {
+        const s = await requestJson('/summary');
+        document.getElementById('badge-due').textContent = `Due: ${s.due}`;
+        document.getElementById('badge-new').textContent = `New: ${s.new_available}`;
+      } catch (error) {
+        // Statistics are useful, but must not prevent a learner from reviewing cards.
+        document.getElementById('badge-due').textContent = 'Due: —';
+        document.getElementById('badge-new').textContent = 'New: —';
+        console.warn('Could not refresh review statistics:', error);
+      }
     }
 
     async function nextCard() {
       revealed = false;
-      await refreshStats();
-      if (!queue.length) {
-        const items = await fetch('/due?limit=15&max_new=10').then(r => r.json());
-        queue = Array.isArray(items) ? items : [];
-      }
+      submitting = false;
+      currentAttemptId = null;
       const stage = document.getElementById('stage');
+      stage.textContent = 'Loading your next flashcard…';
+      await refreshStats();
+
+      try {
+        if (!queue.length) {
+          const items = await requestJson('/due?limit=15&max_new=10');
+          queue = Array.isArray(items) ? items : [];
+        }
+      } catch (error) {
+        current = null;
+        stage.innerHTML = `<div role="alert" style="text-align:center;padding:2rem;">
+          <h2>Could not load your cards</h2>
+          <p style="color:var(--muted);">${esc(error.message)}</p>
+          <button class="btn-obsidian" onclick="nextCard()">Try again</button>
+        </div>`;
+        return;
+      }
+
       if (!queue.length) {
         current = null;
         stage.innerHTML = `<div style="text-align:center;padding:2rem;">
@@ -153,6 +188,7 @@
         return;
       }
       current = queue.shift();
+      currentAttemptId = crypto.randomUUID();
       shownAt = Date.now();
       stage.innerHTML = `
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
@@ -168,7 +204,7 @@
     }
 
     function reveal() {
-      if (!current || revealed) return;
+      if (!current || revealed || submitting) return;
       revealed = true;
       document.getElementById('reveal-area').innerHTML = `
         <div class="answer-box">
@@ -177,33 +213,49 @@
         </div>
         <div style="margin-top:1.1rem;font-size:0.82rem;font-weight:700;color:var(--muted);">How well did you recall this?</div>
         <div class="grades">
-          <button class="g-btn" onclick="submitGrade(1)">Forgot<span>Show again soon</span></button>
-          <button class="g-btn" onclick="submitGrade(3)">Hard<span>Took effort</span></button>
-          <button class="g-btn" onclick="submitGrade(4)">Good<span>Remembered well</span></button>
-          <button class="g-btn" onclick="submitGrade(5)">Easy<span>Instant recall</span></button>
+          <button class="g-btn" onclick="submitGrade(1)">Forgot<span>Show again soon · 1</span></button>
+          <button class="g-btn" onclick="submitGrade(3)">Hard<span>Took effort · 3</span></button>
+          <button class="g-btn" onclick="submitGrade(4)">Good<span>Remembered well · 4</span></button>
+          <button class="g-btn" onclick="submitGrade(5)">Easy<span>Instant recall · 5</span></button>
         </div>
+        <p id="grade-status" role="status" style="color:var(--muted);font-size:0.82rem;"></p>
       `;
     }
 
     async function submitGrade(grade) {
-      if (!current) return;
-      const latency_ms = Math.max(0, Date.now() - shownAt);
-      await fetch('/attempts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question_id: current.question_id,
-          grade,
-          latency_ms
-        })
-      });
-      await nextCard();
+      if (!current || !revealed || submitting || ![1, 3, 4, 5].includes(grade)) return;
+      submitting = true;
+      const buttons = document.querySelectorAll('.grades button');
+      buttons.forEach(button => { button.disabled = true; });
+      document.getElementById('grade-status').textContent = 'Saving your answer…';
+
+      try {
+        await requestJson('/attempts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question_id: current.question_id,
+            grade,
+            latency_ms: Math.max(0, Date.now() - shownAt),
+            attempt_id: currentAttemptId
+          })
+        });
+        await nextCard();
+      } catch (error) {
+        submitting = false;
+        buttons.forEach(button => { button.disabled = false; });
+        document.getElementById('grade-status').textContent =
+          `Could not save this attempt: ${error.message}. Select your grade to retry.`;
+      }
     }
 
     document.addEventListener('keydown', (e) => {
       if (document.activeElement && document.activeElement.tagName === 'TEXTAREA') return;
       if (e.code === 'Space' && !revealed && current) { e.preventDefault(); reveal(); }
-      else if (revealed && ['0','1','2','3','4','5'].includes(e.key)) { submitGrade(parseInt(e.key, 10)); }
+      else if (revealed && ['1', '3', '4', '5'].includes(e.key)) {
+        e.preventDefault();
+        submitGrade(parseInt(e.key, 10));
+      }
     });
 
     nextCard();
