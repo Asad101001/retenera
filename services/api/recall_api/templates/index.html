@@ -3,196 +3,410 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Retenera — Autonomous Study Engine</title>
+  <title>Retenera — Autonomous Study Command Center</title>
   <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #f8fafc;
-      --card: #ffffff;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --muted: #64748b;
-      --accent: #2563eb;
-      --accent-hover: #1d4ed8;
-      --green: #16a34a;
-      --amber: #d97706;
-      --red: #dc2626;
+      --bg: #070b14;
+      --surface: #0f1624;
+      --surface-2: #162033;
+      --surface-3: #1e293b;
+      --border: #233048;
+      --border-hi: #36496b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --indigo: #6366f1;
+      --indigo-hi: #818cf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --cyan: #06b6d4;
     }
     * { box-sizing: border-box; }
     body {
-      font-family: system-ui, -apple-system, sans-serif;
-      background: var(--bg);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(900px 420px at 15% -5%, rgba(99, 102, 241, 0.14), transparent 60%),
+        radial-gradient(700px 380px at 88% 0%, rgba(16, 185, 129, 0.09), transparent 55%),
+        var(--bg);
       color: var(--text);
-      max-width: 1040px;
-      margin: 1.5rem auto 4rem;
-      padding: 0 1rem;
+      margin: 0;
+      padding: 1.5rem 1.25rem 4rem;
     }
+    .container { max-width: 1180px; margin: 0 auto; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+
+    /* Top Header */
     header {
       display: flex;
       justify-content: space-between;
-      align-items: flex-start;
+      align-items: center;
       flex-wrap: wrap;
       gap: 1rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--border);
       margin-bottom: 1.5rem;
     }
-    h1 { margin: 0; font-size: 1.65rem; }
-    .sub { color: var(--muted); margin: 0.2rem 0 0; font-size: 0.92rem; }
-    .links { display: flex; gap: 1rem; flex-wrap: wrap; font-size: 0.88rem; align-items: center; }
-    .links a { color: var(--accent); text-decoration: none; font-weight: 500; }
-    .links a:hover { text-decoration: underline; }
-    .btn-primary {
-      background: var(--accent); color: #fff; border: none; border-radius: 6px;
-      padding: 0.5rem 0.95rem; font-weight: 600; cursor: pointer; font-size: 0.88rem;
+    .brand { display: flex; align-items: center; gap: 0.85rem; }
+    .logo-orb {
+      width: 40px; height: 40px; border-radius: 11px;
+      background: linear-gradient(135deg, var(--indigo) 0%, var(--cyan) 100%);
+      display: grid; place-items: center;
+      font-weight: 800; font-size: 1.15rem; color: #fff;
+      box-shadow: 0 0 24px rgba(99, 102, 241, 0.45);
     }
-    .btn-primary:hover { background: var(--accent-hover); }
-    .btn-sm {
-      border: 1px solid var(--border); background: #fff; color: var(--text);
-      border-radius: 5px; padding: 0.3rem 0.65rem; font-size: 0.8rem; cursor: pointer; font-weight: 500;
+    .brand h1 { margin: 0; font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; }
+    .brand .sub { margin: 0.15rem 0 0; font-size: 0.84rem; color: var(--muted); }
+    .nav-actions { display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; }
+    .nav-link {
+      color: var(--muted); text-decoration: none; font-size: 0.82rem; font-weight: 500;
+      padding: 0.45rem 0.75rem; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface); transition: all 0.15s ease;
     }
-    .btn-sm:hover { background: #f1f5f9; }
-    .btn-approve { border-color: #bbf7d0; background: #f0fdf4; color: var(--green); }
-    .btn-approve:hover { background: #dcfce7; }
-    .btn-reject { border-color: #fecaca; background: #fef2f2; color: var(--red); }
-    .btn-reject:hover { background: #fee2e2; }
-    .stats {
+    .nav-link:hover { color: var(--text); border-color: var(--border-hi); }
+    .btn-cta {
+      background: linear-gradient(135deg, var(--indigo) 0%, #4f46e5 100%);
+      color: #fff; text-decoration: none; border: none; border-radius: 9px;
+      padding: 0.55rem 1.05rem; font-weight: 600; font-size: 0.86rem; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 0.45rem;
+      box-shadow: 0 6px 20px rgba(99, 102, 241, 0.35);
+      transition: transform 0.12s ease, box-shadow 0.15s ease;
+    }
+    .btn-cta:hover { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(99, 102, 241, 0.48); }
+
+    /* KPI Strip */
+    .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
-      gap: 0.75rem;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 0.85rem;
       margin-bottom: 1.25rem;
     }
-    .stat-card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem 1rem;
+    @media (max-width: 920px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    .kpi {
+      background: linear-gradient(180deg, var(--surface) 0%, #0c121e 100%);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.1rem;
+      position: relative;
+      overflow: hidden;
     }
-    .stat-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
-    .stat-val { font-size: 1.45rem; font-weight: 700; margin-top: 0.25rem; }
+    .kpi-top { display: flex; justify-content: space-between; align-items: center; }
+    .kpi-label { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+    .kpi-val { font-size: 1.7rem; font-weight: 800; margin-top: 0.35rem; letter-spacing: -0.02em; }
+    .kpi-foot { font-size: 0.76rem; color: var(--muted); margin-top: 0.25rem; }
+    .progress-track {
+      height: 5px; background: var(--surface-3); border-radius: 999px; margin-top: 0.5rem; overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; background: linear-gradient(90deg, var(--indigo), var(--emerald));
+      border-radius: 999px; transition: width 0.4s ease;
+    }
+
+    /* Layout Panels */
+    .grid-main { display: grid; grid-template-columns: 1.35fr 1fr; gap: 1rem; margin-bottom: 1rem; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
-    @media (max-width: 780px) { .grid-2 { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) { .grid-main, .grid-2 { grid-template-columns: 1fr; } }
+
     .panel {
-      background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1.1rem 1.2rem; margin-bottom: 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.25rem;
+      margin-bottom: 1rem;
     }
-    .panel h2 { margin: 0 0 0.75rem; font-size: 1.08rem; display: flex; justify-content: space-between; align-items: center; }
-    .row-form { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.75rem; }
+    .grid-main .panel, .grid-2 .panel { margin-bottom: 0; }
+    .panel-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;
+      margin-bottom: 1rem; flex-wrap: wrap;
+    }
+    .panel-title { font-size: 1.02rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+    .dot-live {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--emerald);
+      box-shadow: 0 0 10px var(--emerald); display: inline-block;
+    }
+
+    /* Inputs & Buttons */
+    .controls { display: flex; gap: 0.55rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.9rem; }
     input[type="text"], input[type="number"], select, textarea {
-      border: 1px solid var(--border); border-radius: 6px; padding: 0.45rem 0.65rem; font-size: 0.88rem; font-family: inherit;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 0.52rem 0.75rem;
+      font-size: 0.86rem;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease;
     }
+    input:focus, select:focus, textarea:focus { border-color: var(--indigo); }
     input[type="text"] { flex: 1; min-width: 180px; }
-    textarea { width: 100%; min-height: 76px; resize: vertical; margin-bottom: 0.5rem; }
-    .item {
-      border: 1px solid var(--border); border-radius: 6px; padding: 0.75rem; margin-bottom: 0.6rem; background: #fcfcfd;
+    textarea { width: 100%; min-height: 82px; resize: vertical; margin-bottom: 0.6rem; }
+
+    .btn {
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: 0.45rem 0.8rem; font-size: 0.82rem; font-weight: 600;
+      cursor: pointer; transition: all 0.14s ease;
     }
-    .item-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-    .badge {
-      display: inline-block; font-size: 0.74rem; font-weight: 600; padding: 0.15rem 0.5rem;
-      border-radius: 999px; background: #e2e8f0; color: #334155;
+    .btn:hover { background: var(--surface-3); border-color: var(--border-hi); }
+    .btn-approve { background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; }
+    .btn-approve:hover { background: rgba(16, 185, 129, 0.25); }
+    .btn-reject { background: rgba(244, 63, 94, 0.14); border-color: rgba(244, 63, 94, 0.4); color: #fda4af; }
+    .btn-reject:hover { background: rgba(244, 63, 94, 0.25); }
+
+    /* Cards & Pills */
+    .item-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem 0.95rem;
+      margin-bottom: 0.65rem;
+      transition: border-color 0.15s ease;
     }
-    .badge-t0 { background: #dbeafe; color: #1e40af; }
-    .badge-t1 { background: #fef3c7; color: #92400e; }
-    .badge-ok { background: #dcfce7; color: #166534; }
-    .item-reason { font-size: 0.85rem; color: #334155; margin-top: 0.35rem; line-height: 1.4; }
-    .muted { color: var(--muted); font-size: 0.85rem; }
-    table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
-    th, td { text-align: left; padding: 0.5rem 0.65rem; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
-    th { color: var(--muted); font-weight: 600; font-size: 0.8rem; }
+    .item-card:hover { border-color: var(--border-hi); }
+    .item-top { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .item-desc { font-size: 0.84rem; color: #cbd5e1; margin-top: 0.45rem; line-height: 1.45; }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 0.3rem;
+      font-size: 0.72rem; font-weight: 600; padding: 0.18rem 0.55rem;
+      border-radius: 999px; letter-spacing: 0.02em;
+    }
+    .pill-indigo { background: rgba(99, 102, 241, 0.18); color: #a5b4fc; }
+    .pill-emerald { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+    .pill-amber { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+    .pill-rose { background: rgba(244, 63, 94, 0.18); color: #fda4af; }
+    .pill-slate { background: var(--surface-3); color: #cbd5e1; }
+
+    /* Concept Cloud */
+    .concept-grid {
+      display: flex; flex-wrap: wrap; gap: 0.45rem; max-height: 220px; overflow-y: auto; padding-right: 0.25rem;
+    }
+    .concept-chip {
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 0.35rem 0.65rem; font-size: 0.8rem; color: #e2e8f0; cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .concept-chip:hover { border-color: var(--indigo); background: rgba(99, 102, 241, 0.15); color: #fff; }
+
+    /* Dropzone */
+    .dropzone {
+      border: 1.5px dashed var(--border-hi);
+      border-radius: 10px;
+      padding: 1.15rem;
+      background: rgba(22, 32, 51, 0.55);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 0.62rem 0.75rem; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+    th { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
+    tr:hover td { background: rgba(255, 255, 255, 0.015); }
+    .doc-name { font-weight: 600; color: #f8fafc; }
+    .empty-state {
+      padding: 1rem; border-radius: 9px; background: var(--surface-2);
+      color: var(--muted); font-size: 0.84rem; text-align: center;
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed; bottom: 1.25rem; right: 1.25rem;
+      background: var(--surface-2); border: 1px solid var(--indigo);
+      color: var(--text); padding: 0.7rem 1rem; border-radius: 10px;
+      font-size: 0.84rem; box-shadow: 0 12px 30px rgba(0,0,0,0.5);
+      opacity: 0; pointer-events: none; transform: translateY(8px);
+      transition: all 0.2s ease; z-index: 50;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>Retenera</h1>
-      <p class="sub">Autonomous Study &amp; Active Recall Engine</p>
-    </div>
-    <div class="links">
-      <a href="/review" class="btn-primary" style="color:#fff;text-decoration:none;">Start Due Review</a>
-      <a href="/docs">OpenAPI</a>
-      <a href="/health">Health</a>
-      <a href="/ready">Ready</a>
-      <a href="/metrics/">Metrics</a>
-    </div>
-  </header>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo-orb">R</div>
+        <div>
+          <h1>Retenera</h1>
+          <p class="sub">Autonomous Study &amp; Active Recall Command Center</p>
+        </div>
+      </div>
+      <div class="nav-actions">
+        <a href="/review" class="btn-cta">▶ Start Active Recall</a>
+        <a href="/docs" class="nav-link">OpenAPI</a>
+        <a href="/health" class="nav-link">Health</a>
+        <a href="/ready" class="nav-link">Ready</a>
+        <a href="/metrics/" class="nav-link">Metrics</a>
+      </div>
+    </header>
 
-  <section class="stats" id="stats-bar">
-    <div class="stat-card"><div class="stat-label">Due Now</div><div class="stat-val" id="st-due">—</div></div>
-    <div class="stat-card"><div class="stat-label">New Primed</div><div class="stat-val" id="st-new">—</div></div>
-    <div class="stat-card"><div class="stat-label">Weak Concepts</div><div class="stat-val" id="st-weak">—</div></div>
-    <div class="stat-card"><div class="stat-label">Avg Mastery</div><div class="stat-val" id="st-mastery">—</div></div>
-    <div class="stat-card"><div class="stat-label">Pending Approvals</div><div class="stat-val" id="st-approvals">—</div></div>
-  </section>
-
-  <section class="panel">
-    <h2>
-      <span>Autonomous Study Planner</span>
-      <span class="muted" id="digest-line">Loading daily digest...</span>
-    </h2>
-    <div class="row-form">
-      <select id="plan-mode" title="Planner Mode">
-        <option value="proactive">Proactive (Auto-Prioritize)</option>
-        <option value="conversational">Conversational (Topic Focus)</option>
-      </select>
-      <input type="number" id="plan-minutes" value="20" min="5" max="240" style="width:92px;" title="Available minutes" />
-      <span class="muted">min</span>
-      <input type="text" id="plan-request" placeholder="Optional focus topic (e.g., TCP congestion, SNMP)..." />
-      <button type="button" class="btn-primary" onclick="triggerPlan()">Plan Study Session</button>
-    </div>
-    <div id="plan-output" class="muted">Click "Plan Study Session" to run the time-budgeted, mastery-weighted planner.</div>
-  </section>
-
-  <div class="grid-2">
-    <section class="panel">
-      <h2>
-        <span>Tier 1 Approval Queue</span>
-        <button type="button" class="btn-sm" onclick="refreshAll()">Refresh</button>
-      </h2>
-      <div id="approvals-list" class="muted">Loading pending approvals...</div>
+    <!-- KPI Strip -->
+    <section class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-top"><span class="kpi-label">Due Now</span><span class="pill pill-indigo">SM-2</span></div>
+        <div class="kpi-val" id="st-due">—</div>
+        <div class="kpi-foot" id="st-today">0 attempts today</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span class="kpi-label">New Primed</span><span class="pill pill-emerald">READY</span></div>
+        <div class="kpi-val" id="st-new">—</div>
+        <div class="kpi-foot">Grounded questions</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span class="kpi-label">Weak Concepts</span><span class="pill pill-rose">&lt; 65%</span></div>
+        <div class="kpi-val" id="st-weak">—</div>
+        <div class="kpi-foot" id="st-total">of — total concepts</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span class="kpi-label">Avg Mastery</span><span class="pill pill-slate">LIVE</span></div>
+        <div class="kpi-val" id="st-mastery">—</div>
+        <div class="progress-track"><div class="progress-fill" id="st-mastery-bar" style="width:0%"></div></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span class="kpi-label">Tier 1 Queue</span><span class="pill pill-amber">HITL</span></div>
+        <div class="kpi-val" id="st-approvals">—</div>
+        <div class="kpi-foot">Awaiting decision</div>
+      </div>
     </section>
 
-    <section class="panel">
-      <h2>
-        <span>Scheduled Sessions &amp; Material Gaps</span>
-      </h2>
-      <div id="sessions-list" class="muted">Loading scheduled sessions...</div>
-    </section>
-  </div>
+    <!-- Planner + Grounded RAG Ask -->
+    <div class="grid-main">
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title"><span class="dot-live"></span> Autonomous Study Planner</h2>
+          <span class="muted mono" id="budget-badge">Budget: 20m</span>
+        </div>
+        <div class="controls">
+          <select id="plan-mode" title="Agent Mode">
+            <option value="proactive">Proactive (Auto-Prioritize)</option>
+            <option value="conversational">Conversational (Focused)</option>
+          </select>
+          <input type="number" id="plan-minutes" value="20" min="5" max="240" style="width:82px;"
+                 oninput="document.getElementById('budget-badge').textContent='Budget: '+this.value+'m'" />
+          <input type="text" id="plan-request" placeholder="Focus topic (e.g., UDP, random access, SNMP)..." />
+          <button type="button" class="btn-cta" onclick="triggerPlan()">⚡ Plan Session</button>
+        </div>
+        <div id="plan-output" class="empty-state">
+          Configure your available study minutes and click <strong>Plan Session</strong> to pack a mastery-weighted study plan.
+        </div>
+      </section>
 
-  <div class="grid-2">
-    <section class="panel">
-      <h2>Upload Study PDF</h2>
-      <form action="/documents" method="post" enctype="multipart/form-data"
-            hx-post="/documents" hx-encoding="multipart/form-data" hx-swap="none"
-            hx-on::after-request="htmx.trigger('#doc-list', 'refresh')"
-            style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
-        <input type="file" name="file" accept="application/pdf" required />
-        <button type="submit" class="btn-sm">Upload PDF</button>
-      </form>
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Grounded Knowledge Search (RAG)</h2>
+          <span class="pill pill-indigo">CITATIONS</span>
+        </div>
+        <div class="controls">
+          <input type="text" id="rag-query" placeholder="Ask a question across your PDFs & notes..."
+                 onkeydown="if(event.key==='Enter') askKnowledge()" />
+          <button type="button" class="btn" onclick="askKnowledge()">Ask</button>
+        </div>
+        <div id="rag-output" class="empty-state">
+          Queries pgvector + hybrid lexical search and synthesizes a strictly grounded answer.
+        </div>
+      </section>
+    </div>
+
+    <!-- Tier 1 Approvals + Scheduled Sessions & Gaps -->
+    <div class="grid-2" style="margin-top:1rem;">
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Tier 1 Approval Queue</h2>
+          <button type="button" class="btn" onclick="refreshAll()">↻ Sync</button>
+        </div>
+        <div id="approvals-list" class="empty-state">Checking pending Tier 1 proposals…</div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Scheduled Sessions &amp; Material Gaps</h2>
+          <a href="/review" class="muted" style="text-decoration:none;">Open Quiz →</a>
+        </div>
+        <div id="sessions-list" class="empty-state">Loading active sessions…</div>
+      </section>
+    </div>
+
+    <!-- Concept Explorer + Ingestion -->
+    <div class="grid-2" style="margin-top:1rem;">
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Extracted Concept Graph</h2>
+          <input type="text" id="concept-filter" placeholder="Filter concepts..." style="max-width:190px;padding:0.35rem 0.6rem;font-size:0.8rem;"
+                 oninput="renderConcepts()" />
+        </div>
+        <div id="concept-cloud" class="concept-grid">
+          <div class="muted">Loading extracted concepts…</div>
+        </div>
+        <div class="muted" style="margin-top:0.6rem;font-size:0.78rem;">Click any concept chip to focus the Autonomous Planner on that topic.</div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Ingest Study Material</h2>
+          <span class="pill pill-emerald">AUTO-EXTRACT</span>
+        </div>
+        <form action="/documents" method="post" enctype="multipart/form-data"
+              hx-post="/documents" hx-encoding="multipart/form-data" hx-swap="none"
+              hx-on::after-request="htmx.trigger('#doc-list', 'refresh'); showToast('PDF uploaded — extraction pipeline triggered!');"
+              class="dropzone" style="margin-bottom:0.85rem;">
+          <input type="file" name="file" accept="application/pdf" required style="font-size:0.82rem;color:var(--muted);" />
+          <button type="submit" class="btn">Upload PDF</button>
+        </form>
+
+        <input type="text" id="cap-title" placeholder="Quick note title (e.g., Week 6 Networking Notes)" style="width:100%;margin-bottom:0.5rem;" />
+        <textarea id="cap-content" placeholder="Paste lecture notes, formulas, or definitions (min 10 chars)..."></textarea>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span id="cap-status" class="muted"></span>
+          <button type="button" class="btn" onclick="captureNote()">+ Capture Note</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Recent Agent Runs -->
+    <section class="panel" style="margin-top:1rem;">
+      <div class="panel-head">
+        <h2 class="panel-title">Autonomous Agent Execution Log</h2>
+        <span class="muted">Auto-refreshes every 15s</span>
+      </div>
+      <div id="runs-list" class="empty-state">Loading agent runs…</div>
     </section>
 
+    <!-- Knowledge Base Documents -->
     <section class="panel">
-      <h2>Quick Capture Note</h2>
-      <input type="text" id="cap-title" placeholder="Note title (e.g., Lecture 8 Summary)" style="width:100%;margin-bottom:0.5rem;" />
-      <textarea id="cap-content" placeholder="Paste lecture notes or key definitions (min 10 chars)..."></textarea>
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <span id="cap-status" class="muted"></span>
-        <button type="button" class="btn-sm" onclick="captureNote()">Ingest Note</button>
+      <div class="panel-head">
+        <h2 class="panel-title">Knowledge Base Documents</h2>
+        <span class="muted">Live pipeline status</span>
+      </div>
+      <div id="doc-list" hx-get="/ui/documents" hx-trigger="load, refresh, every 5s">
+        <div class="empty-state">Loading documents…</div>
       </div>
     </section>
   </div>
 
-  <section class="panel">
-    <h2>Recent Agent Runs</h2>
-    <div id="runs-list" class="muted">Loading agent run history...</div>
-  </section>
-
-  <section class="panel">
-    <h2>Knowledge Base Documents</h2>
-    <div id="doc-list" hx-get="/ui/documents" hx-trigger="load, refresh, every 5s">
-      Loading...
-    </div>
-  </section>
+  <div id="toast"></div>
 
   <script>
+    let allConcepts = [];
+
     function esc(s) {
       const d = document.createElement('div');
       d.textContent = s == null ? '' : String(s);
       return d.innerHTML;
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 3200);
     }
 
     async function loadStats() {
@@ -201,15 +415,51 @@
           fetch('/summary').then(r => r.json()),
           fetch('/edge/digest').then(r => r.json())
         ]);
+        const pct = ((s.average_mastery || 0) * 100).toFixed(1);
         document.getElementById('st-due').textContent = s.due ?? 0;
+        document.getElementById('st-today').textContent = `${s.attempts_today ?? 0} attempts today`;
         document.getElementById('st-new').textContent = s.new_available ?? 0;
         document.getElementById('st-weak').textContent = s.concepts_weak ?? 0;
-        document.getElementById('st-mastery').textContent = `${((s.average_mastery || 0) * 100).toFixed(1)}%`;
+        document.getElementById('st-total').textContent = `of ${s.concepts_total ?? 0} total concepts`;
+        document.getElementById('st-mastery').textContent = `${pct}%`;
+        document.getElementById('st-mastery-bar').style.width = `${Math.min(100, Math.max(0, Number(pct)))}%`;
         document.getElementById('st-approvals').textContent = d.pending_approvals ?? 0;
-        document.getElementById('digest-line').textContent = `${s.concepts_total ?? 0} concepts · ${s.attempts_today ?? 0} attempts today`;
       } catch (e) {
         console.error(e);
       }
+    }
+
+    async function loadConcepts() {
+      try {
+        const raw = await fetch('/concepts').then(r => r.json());
+        allConcepts = Array.isArray(raw) ? raw : (raw.concepts || raw.items || []);
+        renderConcepts();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function renderConcepts() {
+      const box = document.getElementById('concept-cloud');
+      const q = (document.getElementById('concept-filter').value || '').trim().toLowerCase();
+      const filtered = q ? allConcepts.filter(c => (c.name || '').toLowerCase().includes(q)) : allConcepts;
+      if (!filtered.length) {
+        box.innerHTML = '<div class="muted">No matching concepts found.</div>';
+        return;
+      }
+      box.innerHTML = filtered.slice(0, 60).map(c => `
+        <span class="concept-chip" title="${esc(c.summary || c.name)}"
+              onclick="focusConcept('${esc(c.name).replace(/'/g, "\\'")}')">
+          ${esc(c.name)}
+        </span>
+      `).join('');
+    }
+
+    function focusConcept(name) {
+      const inp = document.getElementById('plan-request');
+      inp.value = name;
+      inp.focus();
+      showToast(`Focused planner on "${name}"`);
     }
 
     async function triggerPlan() {
@@ -217,7 +467,8 @@
       const available_minutes = parseInt(document.getElementById('plan-minutes').value || '20', 10);
       const request = document.getElementById('plan-request').value.trim();
       const out = document.getElementById('plan-output');
-      out.textContent = 'Running autonomous planner...';
+      out.className = 'empty-state';
+      out.textContent = 'Running autonomous planner & packing time budget…';
 
       const resp = await fetch('/agent/runs', {
         method: 'POST',
@@ -231,55 +482,94 @@
       });
       const data = await resp.json();
       if (!resp.ok) {
-        out.textContent = `Error: ${JSON.stringify(data)}`;
+        out.textContent = `Planner error: ${JSON.stringify(data)}`;
         return;
       }
+      out.className = '';
       if (!data.candidates || !data.candidates.length) {
-        out.innerHTML = `<div class="muted">Run <code>${esc(data.run_id.slice(0, 8))}</code> (${esc(data.status)}): No new actions needed within ${available_minutes} min.</div>`;
+        out.innerHTML = `<div class="empty-state">Run <code class="mono">${esc(data.run_id.slice(0, 8))}</code> (${esc(data.status)}): No new actions fit within ${available_minutes} min.</div>`;
       } else {
         const totalMin = data.candidates.reduce((acc, c) => acc + (c.estimated_minutes || 5), 0);
         out.innerHTML = `
-          <div class="muted" style="margin-bottom:0.5rem;">
-            Run <code>${esc(data.run_id.slice(0, 8))}</code> · Status: <strong>${esc(data.status)}</strong> · Packed ${data.candidates.length} action(s) (~${totalMin} / ${available_minutes} min)
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.65rem;flex-wrap:wrap;gap:0.5rem;">
+            <span class="muted">Run <code class="mono">${esc(data.run_id.slice(0, 8))}</code> · <strong>${esc(data.status)}</strong></span>
+            <span class="pill pill-emerald">Packed ${data.candidates.length} action(s) · ~${totalMin}/${available_minutes}m</span>
           </div>
           ${data.candidates.map(c => `
-            <div class="item">
-              <div class="item-head">
-                <div>
-                  <span class="badge ${c.tier === 0 ? 'badge-t0' : 'badge-t1'}">Tier ${c.tier}</span>
+            <div class="item-card">
+              <div class="item-top">
+                <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
+                  <span class="pill ${c.tier === 0 ? 'pill-indigo' : 'pill-amber'}">Tier ${c.tier}</span>
                   <strong>${esc(c.action_type)}</strong>
-                  <span class="muted">· ~${c.estimated_minutes || 5} min · prio ${Number(c.priority).toFixed(3)}</span>
                 </div>
+                <span class="mono muted">~${c.estimated_minutes || 5}m · prio ${Number(c.priority).toFixed(3)}</span>
               </div>
-              <div class="item-reason">${esc(c.reason)}</div>
+              <div class="item-desc">${esc(c.reason)}</div>
             </div>
           `).join('')}
         `;
       }
-      setTimeout(refreshAll, 700);
+      showToast(`Planned ${data.candidates ? data.candidates.length : 0} action(s)`);
+      setTimeout(refreshAll, 900);
+    }
+
+    async function askKnowledge() {
+      const q = document.getElementById('rag-query').value.trim();
+      const out = document.getElementById('rag-output');
+      if (!q) return;
+      out.className = 'empty-state';
+      out.textContent = 'Searching vector & lexical index…';
+      try {
+        const resp = await fetch('/query', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: q, top_k: 4 })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          out.textContent = `Query error: ${JSON.stringify(data)}`;
+          return;
+        }
+        out.className = '';
+        const cites = (data.citations || []).slice(0, 3);
+        out.innerHTML = `
+          <div class="item-card" style="border-left:3px solid var(--indigo);">
+            <div style="font-size:0.88rem;line-height:1.55;color:#f1f5f9;">${esc(data.answer || 'No grounded answer returned.')}</div>
+            ${cites.length ? `
+              <div style="margin-top:0.65rem;padding-top:0.55rem;border-top:1px solid var(--border);font-size:0.77rem;color:var(--muted);">
+                Sources: ${cites.map(c => `<span class="pill pill-slate" style="margin-right:0.3rem;">${esc(c.document_title || c.chunk_id?.slice(0,8) || 'chunk')}</span>`).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      } catch (e) {
+        out.textContent = 'Search failed.';
+      }
     }
 
     async function loadApprovals() {
       const box = document.getElementById('approvals-list');
       const items = await fetch('/agent/approvals').then(r => r.json());
       if (!items.length) {
-        box.innerHTML = '<div class="muted">No Tier 1 actions awaiting approval.</div>';
+        box.className = 'empty-state';
+        box.textContent = 'No Tier 1 actions awaiting approval.';
         return;
       }
+      box.className = '';
       box.innerHTML = items.map(a => `
-        <div class="item">
-          <div class="item-head">
-            <div>
-              <span class="badge badge-t1">Tier 1</span>
+        <div class="item-card">
+          <div class="item-top">
+            <div style="display:flex;align-items:center;gap:0.45rem;">
+              <span class="pill pill-amber">Tier 1</span>
               <strong>${esc(a.action_type)}</strong>
-              <span class="muted">· prio ${Number(a.priority || 0).toFixed(3)}</span>
+              <span class="mono muted">prio ${Number(a.priority || 0).toFixed(3)}</span>
             </div>
-            <div>
-              <button class="btn-sm btn-approve" onclick="decideAction('${esc(a.id)}', 'approve')">Approve</button>
-              <button class="btn-sm btn-reject" onclick="decideAction('${esc(a.id)}', 'reject')">Reject (7d)</button>
+            <div style="display:flex;gap:0.4rem;">
+              <button class="btn btn-approve" onclick="decideAction('${esc(a.id)}', 'approve')">✓ Approve</button>
+              <button class="btn btn-reject" onclick="decideAction('${esc(a.id)}', 'reject')">✕ Reject (7d)</button>
             </div>
           </div>
-          <div class="item-reason">${esc(a.reason)}</div>
+          <div class="item-desc">${esc(a.reason)}</div>
         </div>
       `).join('');
     }
@@ -290,6 +580,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision })
       });
+      showToast(decision === 'approve' ? 'Tier 1 action approved & queued!' : 'Rejected (7-day cooldown applied)');
       await refreshAll();
     }
 
@@ -302,31 +593,47 @@
       const parts = [];
       for (const s of sessions.slice(0, 4)) {
         parts.push(`
-          <div class="item">
-            <div class="item-head">
-              <div><span class="badge badge-ok">${esc(s.status)}</span> <strong>${esc(s.concept_name)}</strong></div>
-              ${s.status === 'scheduled' ? `<button class="btn-sm" onclick="completeSession('${esc(s.id)}')">Mark Done</button>` : ''}
+          <div class="item-card">
+            <div class="item-top">
+              <div style="display:flex;align-items:center;gap:0.45rem;">
+                <span class="pill pill-emerald">${esc(s.status)}</span>
+                <strong>${esc(s.concept_name)}</strong>
+              </div>
+              <div style="display:flex;gap:0.4rem;">
+                <a href="/review" class="btn" style="text-decoration:none;">Practice</a>
+                ${s.status === 'scheduled' ? `<button class="btn" onclick="completeSession('${esc(s.id)}')">Done</button>` : ''}
+              </div>
             </div>
-            <div class="item-reason">${s.due_questions} due question(s) · ~${s.estimated_minutes} min</div>
+            <div class="item-desc">${s.due_questions} due question(s) · ~${s.estimated_minutes} min</div>
           </div>
         `);
       }
       for (const g of gaps.slice(0, 3)) {
         parts.push(`
-          <div class="item">
-            <div class="item-head">
-              <div><span class="badge">Material Gap</span> <strong>${esc(g.topic)}</strong></div>
+          <div class="item-card">
+            <div class="item-top">
+              <div style="display:flex;align-items:center;gap:0.45rem;">
+                <span class="pill pill-amber">Material Gap</span>
+                <strong>${esc(g.topic)}</strong>
+              </div>
               <span class="muted">${esc(g.status)}</span>
             </div>
-            <div class="item-reason">${esc(g.reason)}</div>
+            <div class="item-desc">${esc(g.reason)}</div>
           </div>
         `);
       }
-      box.innerHTML = parts.length ? parts.join('') : '<div class="muted">No scheduled sessions or material gaps yet.</div>';
+      if (!parts.length) {
+        box.className = 'empty-state';
+        box.textContent = 'No scheduled sessions or material gaps yet.';
+      } else {
+        box.className = '';
+        box.innerHTML = parts.join('');
+      }
     }
 
     async function completeSession(id) {
       await fetch(`/agent/sessions/${id}/complete`, { method: 'POST' });
+      showToast('Study session marked completed');
       await refreshAll();
     }
 
@@ -334,21 +641,23 @@
       const box = document.getElementById('runs-list');
       const runs = await fetch('/agent/runs?limit=8').then(r => r.json());
       if (!runs.length) {
-        box.innerHTML = '<div class="muted">No agent runs recorded yet.</div>';
+        box.className = 'empty-state';
+        box.textContent = 'No agent runs recorded yet.';
         return;
       }
+      box.className = 'table-wrap';
       box.innerHTML = `
         <table>
-          <thead><tr><th>Run ID</th><th>Mode</th><th>Budget</th><th>Focus</th><th>Status</th><th>Created</th></tr></thead>
+          <thead><tr><th>Run ID</th><th>Mode</th><th>Budget</th><th>Focus Topic</th><th>Status</th><th>Timestamp</th></tr></thead>
           <tbody>
             ${runs.map(r => `
               <tr>
-                <td><code>${esc(r.id.slice(0, 8))}</code></td>
+                <td class="mono">${esc(r.id.slice(0, 8))}</td>
                 <td>${esc(r.mode)}</td>
-                <td>${r.available_minutes}m</td>
+                <td class="mono">${r.available_minutes}m</td>
                 <td>${esc(r.request_text || '—')}</td>
-                <td><span class="badge ${r.status === 'completed' ? 'badge-ok' : ''}">${esc(r.status)}</span></td>
-                <td class="muted">${esc(r.created_at.replace('T', ' ').slice(0, 19))}</td>
+                <td><span class="pill ${r.status === 'completed' ? 'pill-emerald' : 'pill-amber'}">${esc(r.status)}</span></td>
+                <td class="mono muted">${esc(r.created_at.replace('T', ' ').slice(0, 19))}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -364,7 +673,7 @@
         st.textContent = 'Enter a title and at least 10 characters.';
         return;
       }
-      st.textContent = 'Ingesting...';
+      st.textContent = 'Ingesting…';
       const resp = await fetch('/edge/capture', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -376,13 +685,14 @@
         document.getElementById('cap-title').value = '';
         document.getElementById('cap-content').value = '';
         htmx.trigger('#doc-list', 'refresh');
+        showToast('Note captured & queued for concept extraction');
       } else {
         st.textContent = `Error: ${JSON.stringify(data)}`;
       }
     }
 
     async function refreshAll() {
-      await Promise.all([loadStats(), loadApprovals(), loadSessionsAndGaps(), loadRuns()]);
+      await Promise.all([loadStats(), loadConcepts(), loadApprovals(), loadSessionsAndGaps(), loadRuns()]);
     }
 
     refreshAll();
