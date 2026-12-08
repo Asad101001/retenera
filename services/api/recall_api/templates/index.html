@@ -1,44 +1,392 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Retenera — Turn material into mastery</title>
+  <title>Retenera — Autonomous Study Engine</title>
   <script src="https://unpkg.com/htmx.org@2.0.4"></script>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; color: #111; }
-    h1 { margin-bottom: 0.25rem; }
-    .sub { color: #555; margin-top: 0; }
-    form { display: flex; gap: 0.75rem; align-items: center; margin: 1.5rem 0; padding: 1rem; border: 1px solid #ddd; border-radius: 6px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
-    th, td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid #eee; font-size: 0.92rem; }
-    th { border-bottom: 2px solid #ddd; }
-    code { font-size: 0.85rem; }
-    .links { font-size: 0.85rem; color: #555; margin-bottom: 1rem; }
-    .links a { color: #0366d6; text-decoration: none; margin-right: 1rem; }
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --green: #16a34a;
+      --amber: #d97706;
+      --red: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      max-width: 1040px;
+      margin: 1.5rem auto 4rem;
+      padding: 0 1rem;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    h1 { margin: 0; font-size: 1.65rem; }
+    .sub { color: var(--muted); margin: 0.2rem 0 0; font-size: 0.92rem; }
+    .links { display: flex; gap: 1rem; flex-wrap: wrap; font-size: 0.88rem; align-items: center; }
+    .links a { color: var(--accent); text-decoration: none; font-weight: 500; }
+    .links a:hover { text-decoration: underline; }
+    .btn-primary {
+      background: var(--accent); color: #fff; border: none; border-radius: 6px;
+      padding: 0.5rem 0.95rem; font-weight: 600; cursor: pointer; font-size: 0.88rem;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-sm {
+      border: 1px solid var(--border); background: #fff; color: var(--text);
+      border-radius: 5px; padding: 0.3rem 0.65rem; font-size: 0.8rem; cursor: pointer; font-weight: 500;
+    }
+    .btn-sm:hover { background: #f1f5f9; }
+    .btn-approve { border-color: #bbf7d0; background: #f0fdf4; color: var(--green); }
+    .btn-approve:hover { background: #dcfce7; }
+    .btn-reject { border-color: #fecaca; background: #fef2f2; color: var(--red); }
+    .btn-reject:hover { background: #fee2e2; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem 1rem;
+    }
+    .stat-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .stat-val { font-size: 1.45rem; font-weight: 700; margin-top: 0.25rem; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+    @media (max-width: 780px) { .grid-2 { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1.1rem 1.2rem; margin-bottom: 1rem;
+    }
+    .panel h2 { margin: 0 0 0.75rem; font-size: 1.08rem; display: flex; justify-content: space-between; align-items: center; }
+    .row-form { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.75rem; }
+    input[type="text"], input[type="number"], select, textarea {
+      border: 1px solid var(--border); border-radius: 6px; padding: 0.45rem 0.65rem; font-size: 0.88rem; font-family: inherit;
+    }
+    input[type="text"] { flex: 1; min-width: 180px; }
+    textarea { width: 100%; min-height: 76px; resize: vertical; margin-bottom: 0.5rem; }
+    .item {
+      border: 1px solid var(--border); border-radius: 6px; padding: 0.75rem; margin-bottom: 0.6rem; background: #fcfcfd;
+    }
+    .item-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .badge {
+      display: inline-block; font-size: 0.74rem; font-weight: 600; padding: 0.15rem 0.5rem;
+      border-radius: 999px; background: #e2e8f0; color: #334155;
+    }
+    .badge-t0 { background: #dbeafe; color: #1e40af; }
+    .badge-t1 { background: #fef3c7; color: #92400e; }
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .item-reason { font-size: 0.85rem; color: #334155; margin-top: 0.35rem; line-height: 1.4; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+    th, td { text-align: left; padding: 0.5rem 0.65rem; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.8rem; }
   </style>
 </head>
 <body>
-  <h1>Retenera</h1>
-  <p class="sub">Turn material into mastery — Autonomous Study Engine</p>
-  <div class="links">
-    <a href="/review">Review</a>
-    <a href="/docs">OpenAPI Docs</a>
-    <a href="/health">Health</a>
-    <a href="/ready">Ready</a>
-    <a href="/metrics/">Metrics</a>
+  <header>
+    <div>
+      <h1>Retenera</h1>
+      <p class="sub">Autonomous Study &amp; Active Recall Engine</p>
+    </div>
+    <div class="links">
+      <a href="/review" class="btn-primary" style="color:#fff;text-decoration:none;">Start Due Review</a>
+      <a href="/docs">OpenAPI</a>
+      <a href="/health">Health</a>
+      <a href="/ready">Ready</a>
+      <a href="/metrics/">Metrics</a>
+    </div>
+  </header>
+
+  <section class="stats" id="stats-bar">
+    <div class="stat-card"><div class="stat-label">Due Now</div><div class="stat-val" id="st-due">—</div></div>
+    <div class="stat-card"><div class="stat-label">New Primed</div><div class="stat-val" id="st-new">—</div></div>
+    <div class="stat-card"><div class="stat-label">Weak Concepts</div><div class="stat-val" id="st-weak">—</div></div>
+    <div class="stat-card"><div class="stat-label">Avg Mastery</div><div class="stat-val" id="st-mastery">—</div></div>
+    <div class="stat-card"><div class="stat-label">Pending Approvals</div><div class="stat-val" id="st-approvals">—</div></div>
+  </section>
+
+  <section class="panel">
+    <h2>
+      <span>Autonomous Study Planner</span>
+      <span class="muted" id="digest-line">Loading daily digest...</span>
+    </h2>
+    <div class="row-form">
+      <select id="plan-mode" title="Planner Mode">
+        <option value="proactive">Proactive (Auto-Prioritize)</option>
+        <option value="conversational">Conversational (Topic Focus)</option>
+      </select>
+      <input type="number" id="plan-minutes" value="20" min="5" max="240" style="width:92px;" title="Available minutes" />
+      <span class="muted">min</span>
+      <input type="text" id="plan-request" placeholder="Optional focus topic (e.g., TCP congestion, SNMP)..." />
+      <button type="button" class="btn-primary" onclick="triggerPlan()">Plan Study Session</button>
+    </div>
+    <div id="plan-output" class="muted">Click "Plan Study Session" to run the time-budgeted, mastery-weighted planner.</div>
+  </section>
+
+  <div class="grid-2">
+    <section class="panel">
+      <h2>
+        <span>Tier 1 Approval Queue</span>
+        <button type="button" class="btn-sm" onclick="refreshAll()">Refresh</button>
+      </h2>
+      <div id="approvals-list" class="muted">Loading pending approvals...</div>
+    </section>
+
+    <section class="panel">
+      <h2>
+        <span>Scheduled Sessions &amp; Material Gaps</span>
+      </h2>
+      <div id="sessions-list" class="muted">Loading scheduled sessions...</div>
+    </section>
   </div>
 
-  <form action="/documents" method="post" enctype="multipart/form-data"
-        hx-post="/documents" hx-encoding="multipart/form-data" hx-swap="none"
-        hx-on::after-request="htmx.trigger('#doc-list', 'refresh')">
-    <input type="file" name="file" accept="application/pdf" required />
-    <button type="submit">Upload PDF</button>
-  </form>
+  <div class="grid-2">
+    <section class="panel">
+      <h2>Upload Study PDF</h2>
+      <form action="/documents" method="post" enctype="multipart/form-data"
+            hx-post="/documents" hx-encoding="multipart/form-data" hx-swap="none"
+            hx-on::after-request="htmx.trigger('#doc-list', 'refresh')"
+            style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+        <input type="file" name="file" accept="application/pdf" required />
+        <button type="submit" class="btn-sm">Upload PDF</button>
+      </form>
+    </section>
 
-  <h2>Documents</h2>
-  <div id="doc-list" hx-get="/ui/documents" hx-trigger="load, refresh, every 3s">
-    Loading...
+    <section class="panel">
+      <h2>Quick Capture Note</h2>
+      <input type="text" id="cap-title" placeholder="Note title (e.g., Lecture 8 Summary)" style="width:100%;margin-bottom:0.5rem;" />
+      <textarea id="cap-content" placeholder="Paste lecture notes or key definitions (min 10 chars)..."></textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span id="cap-status" class="muted"></span>
+        <button type="button" class="btn-sm" onclick="captureNote()">Ingest Note</button>
+      </div>
+    </section>
   </div>
+
+  <section class="panel">
+    <h2>Recent Agent Runs</h2>
+    <div id="runs-list" class="muted">Loading agent run history...</div>
+  </section>
+
+  <section class="panel">
+    <h2>Knowledge Base Documents</h2>
+    <div id="doc-list" hx-get="/ui/documents" hx-trigger="load, refresh, every 5s">
+      Loading...
+    </div>
+  </section>
+
+  <script>
+    function esc(s) {
+      const d = document.createElement('div');
+      d.textContent = s == null ? '' : String(s);
+      return d.innerHTML;
+    }
+
+    async function loadStats() {
+      try {
+        const [s, d] = await Promise.all([
+          fetch('/summary').then(r => r.json()),
+          fetch('/edge/digest').then(r => r.json())
+        ]);
+        document.getElementById('st-due').textContent = s.due ?? 0;
+        document.getElementById('st-new').textContent = s.new_available ?? 0;
+        document.getElementById('st-weak').textContent = s.concepts_weak ?? 0;
+        document.getElementById('st-mastery').textContent = `${((s.average_mastery || 0) * 100).toFixed(1)}%`;
+        document.getElementById('st-approvals').textContent = d.pending_approvals ?? 0;
+        document.getElementById('digest-line').textContent = `${s.concepts_total ?? 0} concepts · ${s.attempts_today ?? 0} attempts today`;
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function triggerPlan() {
+      const mode = document.getElementById('plan-mode').value;
+      const available_minutes = parseInt(document.getElementById('plan-minutes').value || '20', 10);
+      const request = document.getElementById('plan-request').value.trim();
+      const out = document.getElementById('plan-output');
+      out.textContent = 'Running autonomous planner...';
+
+      const resp = await fetch('/agent/runs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode,
+          available_minutes,
+          request,
+          idempotency_key: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        })
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        out.textContent = `Error: ${JSON.stringify(data)}`;
+        return;
+      }
+      if (!data.candidates || !data.candidates.length) {
+        out.innerHTML = `<div class="muted">Run <code>${esc(data.run_id.slice(0, 8))}</code> (${esc(data.status)}): No new actions needed within ${available_minutes} min.</div>`;
+      } else {
+        const totalMin = data.candidates.reduce((acc, c) => acc + (c.estimated_minutes || 5), 0);
+        out.innerHTML = `
+          <div class="muted" style="margin-bottom:0.5rem;">
+            Run <code>${esc(data.run_id.slice(0, 8))}</code> · Status: <strong>${esc(data.status)}</strong> · Packed ${data.candidates.length} action(s) (~${totalMin} / ${available_minutes} min)
+          </div>
+          ${data.candidates.map(c => `
+            <div class="item">
+              <div class="item-head">
+                <div>
+                  <span class="badge ${c.tier === 0 ? 'badge-t0' : 'badge-t1'}">Tier ${c.tier}</span>
+                  <strong>${esc(c.action_type)}</strong>
+                  <span class="muted">· ~${c.estimated_minutes || 5} min · prio ${Number(c.priority).toFixed(3)}</span>
+                </div>
+              </div>
+              <div class="item-reason">${esc(c.reason)}</div>
+            </div>
+          `).join('')}
+        `;
+      }
+      setTimeout(refreshAll, 700);
+    }
+
+    async function loadApprovals() {
+      const box = document.getElementById('approvals-list');
+      const items = await fetch('/agent/approvals').then(r => r.json());
+      if (!items.length) {
+        box.innerHTML = '<div class="muted">No Tier 1 actions awaiting approval.</div>';
+        return;
+      }
+      box.innerHTML = items.map(a => `
+        <div class="item">
+          <div class="item-head">
+            <div>
+              <span class="badge badge-t1">Tier 1</span>
+              <strong>${esc(a.action_type)}</strong>
+              <span class="muted">· prio ${Number(a.priority || 0).toFixed(3)}</span>
+            </div>
+            <div>
+              <button class="btn-sm btn-approve" onclick="decideAction('${esc(a.id)}', 'approve')">Approve</button>
+              <button class="btn-sm btn-reject" onclick="decideAction('${esc(a.id)}', 'reject')">Reject (7d)</button>
+            </div>
+          </div>
+          <div class="item-reason">${esc(a.reason)}</div>
+        </div>
+      `).join('');
+    }
+
+    async function decideAction(id, decision) {
+      await fetch(`/agent/actions/${id}/decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision })
+      });
+      await refreshAll();
+    }
+
+    async function loadSessionsAndGaps() {
+      const box = document.getElementById('sessions-list');
+      const [sessions, gaps] = await Promise.all([
+        fetch('/agent/sessions').then(r => r.json()),
+        fetch('/agent/material-requests').then(r => r.json())
+      ]);
+      const parts = [];
+      for (const s of sessions.slice(0, 4)) {
+        parts.push(`
+          <div class="item">
+            <div class="item-head">
+              <div><span class="badge badge-ok">${esc(s.status)}</span> <strong>${esc(s.concept_name)}</strong></div>
+              ${s.status === 'scheduled' ? `<button class="btn-sm" onclick="completeSession('${esc(s.id)}')">Mark Done</button>` : ''}
+            </div>
+            <div class="item-reason">${s.due_questions} due question(s) · ~${s.estimated_minutes} min</div>
+          </div>
+        `);
+      }
+      for (const g of gaps.slice(0, 3)) {
+        parts.push(`
+          <div class="item">
+            <div class="item-head">
+              <div><span class="badge">Material Gap</span> <strong>${esc(g.topic)}</strong></div>
+              <span class="muted">${esc(g.status)}</span>
+            </div>
+            <div class="item-reason">${esc(g.reason)}</div>
+          </div>
+        `);
+      }
+      box.innerHTML = parts.length ? parts.join('') : '<div class="muted">No scheduled sessions or material gaps yet.</div>';
+    }
+
+    async function completeSession(id) {
+      await fetch(`/agent/sessions/${id}/complete`, { method: 'POST' });
+      await refreshAll();
+    }
+
+    async function loadRuns() {
+      const box = document.getElementById('runs-list');
+      const runs = await fetch('/agent/runs?limit=8').then(r => r.json());
+      if (!runs.length) {
+        box.innerHTML = '<div class="muted">No agent runs recorded yet.</div>';
+        return;
+      }
+      box.innerHTML = `
+        <table>
+          <thead><tr><th>Run ID</th><th>Mode</th><th>Budget</th><th>Focus</th><th>Status</th><th>Created</th></tr></thead>
+          <tbody>
+            ${runs.map(r => `
+              <tr>
+                <td><code>${esc(r.id.slice(0, 8))}</code></td>
+                <td>${esc(r.mode)}</td>
+                <td>${r.available_minutes}m</td>
+                <td>${esc(r.request_text || '—')}</td>
+                <td><span class="badge ${r.status === 'completed' ? 'badge-ok' : ''}">${esc(r.status)}</span></td>
+                <td class="muted">${esc(r.created_at.replace('T', ' ').slice(0, 19))}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    async function captureNote() {
+      const title = document.getElementById('cap-title').value.trim();
+      const content = document.getElementById('cap-content').value.trim();
+      const st = document.getElementById('cap-status');
+      if (!title || content.length < 10) {
+        st.textContent = 'Enter a title and at least 10 characters.';
+        return;
+      }
+      st.textContent = 'Ingesting...';
+      const resp = await fetch('/edge/capture', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, content })
+      });
+      const data = await resp.json();
+      if (resp.ok) {
+        st.textContent = `Captured (${data.status})`;
+        document.getElementById('cap-title').value = '';
+        document.getElementById('cap-content').value = '';
+        htmx.trigger('#doc-list', 'refresh');
+      } else {
+        st.textContent = `Error: ${JSON.stringify(data)}`;
+      }
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadStats(), loadApprovals(), loadSessionsAndGaps(), loadRuns()]);
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 15000);
+  </script>
 </body>
 </html>

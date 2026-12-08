@@ -504,6 +504,33 @@ def create_run(body: RunIn, request: Request) -> RunOut:
     return out
 
 
+@router.get("/runs")
+def list_runs(request: Request, limit: int = 10) -> list[dict[str, Any]]:
+    user_id = request.app.state.settings.default_user_id
+    with request.app.state.engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "select id, mode, status, input, started_at "
+                "from agent_runs where user_id = :u order by started_at desc limit :lim"
+            ),
+            {"u": user_id, "lim": max(1, min(limit, 50))},
+        ).all()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        inp = r.input if isinstance(r.input, dict) else {}
+        out.append(
+            {
+                "id": str(r.id),
+                "mode": r.mode,
+                "status": r.status,
+                "request_text": str(inp.get("request", "")),
+                "available_minutes": int(inp.get("available_minutes", 20)),
+                "created_at": r.started_at.isoformat() if r.started_at else "",
+            }
+        )
+    return out
+
+
 @router.get("/runs/{run_id}")
 def get_run(run_id: UUID, request: Request) -> dict[str, Any]:
     user_id = request.app.state.settings.default_user_id
