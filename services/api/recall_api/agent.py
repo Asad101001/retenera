@@ -64,16 +64,29 @@ def _priority(urgency: float, mastery: float, weight: float = 1.0) -> float:
     return round(max(0.0, urgency) * (1.0 - min(1.0, max(0.0, mastery))) * weight, 6)
 
 
+_WEIGHT_FLOOR = 0.25
+
+
 def _action_success_weights(conn: Any, user_id: UUID) -> dict[str, float]:
-    """Compute smoothed action-completion / outcome weights per strategy (not a full bandit)."""
+    """Per-strategy planner weights (smoothed, not a full bandit).
+
+    The weight follows measured learning outcomes (``improved`` of ``measured``). Strategies
+    whose actions have not been studied yet have no measured outcomes and stay neutral (1.0).
+    Execution reliability can only lower a weight, never raise it, so repeated failures are
+    penalised without rewarding actions that merely ran.
+    """
     rows = conn.execute(
-        text("select strategy, trials, successes from strategy_stats where user_id = :u"),
+        text(
+            "select strategy, trials, successes, measured, improved "
+            "from strategy_stats where user_id = :u"
+        ),
         {"u": user_id},
     ).all()
     weights: dict[str, float] = {}
     for r in rows:
-        rate = (int(r.successes) + 1.0) / (int(r.trials) + 2.0)
-        weights[str(r.strategy)] = 0.8 + 0.4 * rate
+        outcome_rate = (int(r.improved) + 1.0) / (int(r.measured) + 2.0)
+        reliability = min(1.0, 2.0 * (int(r.successes) + 1.0) / (int(r.trials) + 2.0))
+        weights[str(r.strategy)] = max(_WEIGHT_FLOOR, (0.8 + 0.4 * outcome_rate) * reliability)
     return weights
 
 
@@ -84,6 +97,7 @@ def generate_candidates(
     *,
     request_text: str = "",
     mode: str = "proactive",
+    exclude_open: bool = False,
 ) -> list[CandidateOut]:
     """Generate a bounded set of typed candidates using database facts only."""
     candidates: list[CandidateOut] = []
@@ -197,6 +211,18 @@ def generate_candidates(
                 )
             )
 
+    if exclude_open and candidates:
+        open_keys = {
+            str(r.candidate_key)
+            for r in conn.execute(
+                text(
+                    "select candidate_key from proposed_actions "
+                    "where user_id = :u and status in ('proposed', 'approved')"
+                ),
+                {"u": user_id},
+            )
+        }
+        candidates = [c for c in candidates if c.candidate_key not in open_keys]
     candidates.sort(key=lambda item: (-item.priority, item.candidate_key))
     return candidates[:8]
 
@@ -250,135 +276,156 @@ def _audit(
     )
 
 
+def plan_run(
+    conn: Any,
+    user_id: UUID,
+    now: datetime,
+    body: RunIn,
+    *,
+    skip_open_duplicates: bool = False,
+    skip_if_empty: bool = False,
+) -> RunOut | None:
+    """Observe, plan and enqueue one agent run inside the caller's transaction.
+
+    Idempotent per ``(user_id, body.idempotency_key)``. With ``skip_if_empty`` no run is
+    created when there is nothing to propose (returns None); with ``skip_open_duplicates``
+    candidates that already have an unresolved proposed/approved action are not re-proposed.
+    """
+    conn.execute(
+        text("select pg_advisory_xact_lock(hashtext(:lock_key))"),
+        {"lock_key": f"{user_id}:{body.idempotency_key}"},
+    )
+    existing = conn.execute(
+        text(
+            "select id, status, input, plan from agent_runs "
+            "where user_id = :u and idempotency_key = :k"
+        ),
+        {"u": user_id, "k": body.idempotency_key},
+    ).one_or_none()
+    if existing is not None:
+        if existing.input != body.model_dump():
+            raise HTTPException(
+                409,
+                "idempotency_key already used with a different request payload",
+            )
+        return RunOut(
+            run_id=existing.id,
+            status=existing.status,
+            candidates=[CandidateOut.model_validate(item) for item in (existing.plan or [])],
+            duplicate=True,
+        )
+
+    run_id = uuid4()
+    observation = conn.execute(
+        text(
+            "select (select count(*) from question_schedule where user_id = :u "
+            "and due_at <= :now) as due, "
+            "(select count(*) from concepts where user_id = :u) as concepts, "
+            "(select count(*) from proposed_actions where user_id = :u "
+            "and status = 'proposed' and tier = 1) as pending_approvals"
+        ),
+        {"u": user_id, "now": now},
+    ).one()
+    all_candidates = generate_candidates(
+        conn,
+        user_id,
+        now,
+        request_text=body.request,
+        mode=body.mode,
+        exclude_open=skip_open_duplicates,
+    )
+    selected = all_candidates[: min(5, max(1, body.available_minutes // 10))]
+    if not selected and skip_if_empty:
+        return None
+    initial_status = "awaiting_approval" if any(item.tier == 1 for item in selected) else "planned"
+    conn.execute(
+        text(
+            "insert into agent_runs (id, user_id, mode, status, input, observation, plan, "
+            "rationale, idempotency_key) values (:id, :u, :mode, :status, "
+            "cast(:input as jsonb), cast(:observation as jsonb), cast(:plan as jsonb), "
+            ":rationale, :key)"
+        ),
+        {
+            "id": run_id,
+            "u": user_id,
+            "mode": body.mode,
+            "status": initial_status,
+            "input": json.dumps(body.model_dump()),
+            "observation": json.dumps(
+                {
+                    "due": int(observation.due),
+                    "concepts": int(observation.concepts),
+                    "pending_approvals": int(observation.pending_approvals),
+                    "observed_at": now.isoformat(),
+                }
+            ),
+            "plan": json.dumps([item.model_dump() for item in selected]),
+            "rationale": "Selected from deterministic, ownership-scoped candidates.",
+            "key": body.idempotency_key,
+        },
+    )
+    conn.execute(
+        text(
+            "insert into agent_steps (run_id, step_no, node, status, input, output) "
+            "values (:r, 1, 'observe', 'completed', cast(:input as jsonb), '{}'::jsonb), "
+            "(:r, 2, 'generate_candidates', 'completed', '{}'::jsonb, cast(:output as jsonb)), "
+            "(:r, 3, 'plan', 'completed', '{}'::jsonb, cast(:plan as jsonb))"
+        ),
+        {
+            "r": run_id,
+            "input": json.dumps(body.model_dump()),
+            "output": json.dumps({"candidate_count": len(all_candidates)}),
+            "plan": json.dumps([item.model_dump() for item in selected]),
+        },
+    )
+    for item in selected:
+        action_id = uuid4()
+        idem = hashlib.sha256(f"{run_id}:{item.candidate_key}".encode()).hexdigest()
+        conn.execute(
+            text(
+                "insert into proposed_actions (id, run_id, user_id, candidate_key, "
+                "action_type, payload, tier, priority, status, idempotency_key) "
+                "values (:id, :run, :u, :key, :type, cast(:payload as jsonb), "
+                ":tier, :priority, :status, :idem)"
+            ),
+            {
+                "id": action_id,
+                "run": run_id,
+                "u": user_id,
+                "key": item.candidate_key,
+                "type": item.action_type,
+                "payload": json.dumps(item.payload),
+                "tier": item.tier,
+                "priority": item.priority,
+                # Tier 0 is pre-authorized (queued for worker execution, not yet executed).
+                "status": "approved" if item.tier == 0 else "proposed",
+                "idem": idem,
+            },
+        )
+        if item.tier == 0:
+            _enqueue_job(conn, action_id, run_id, user_id, item.action_type, item.payload)
+        _audit(
+            conn,
+            user_id,
+            run_id,
+            action_id,
+            "agent",
+            "candidate_created",
+            {"candidate_key": item.candidate_key, "tier": item.tier, "priority": item.priority},
+        )
+    status = recompute_run_status(conn, run_id)
+    return RunOut(run_id=run_id, status=status, candidates=selected)
+
+
 @router.post("/runs", response_model=RunOut, status_code=202)
 def create_run(body: RunIn, request: Request) -> RunOut:
     cfg = request.app.state.settings
     user_id = cfg.default_user_id
     now = request.app.state.clock()
     with request.app.state.engine.begin() as conn:
-        conn.execute(
-            text("select pg_advisory_xact_lock(hashtext(:lock_key))"),
-            {"lock_key": f"{user_id}:{body.idempotency_key}"},
-        )
-        existing = conn.execute(
-            text(
-                "select id, status, input, plan from agent_runs "
-                "where user_id = :u and idempotency_key = :k"
-            ),
-            {"u": user_id, "k": body.idempotency_key},
-        ).one_or_none()
-        if existing is not None:
-            if existing.input != body.model_dump():
-                raise HTTPException(
-                    409,
-                    "idempotency_key already used with a different request payload",
-                )
-            return RunOut(
-                run_id=existing.id,
-                status=existing.status,
-                candidates=[CandidateOut.model_validate(item) for item in (existing.plan or [])],
-                duplicate=True,
-            )
-
-        run_id = uuid4()
-        observation = conn.execute(
-            text(
-                "select (select count(*) from question_schedule where user_id = :u "
-                "and due_at <= :now) as due, "
-                "(select count(*) from concepts where user_id = :u) as concepts, "
-                "(select count(*) from proposed_actions where user_id = :u "
-                "and status = 'proposed' and tier = 1) as pending_approvals"
-            ),
-            {"u": user_id, "now": now},
-        ).one()
-        all_candidates = generate_candidates(
-            conn,
-            user_id,
-            now,
-            request_text=body.request,
-            mode=body.mode,
-        )
-        selected = all_candidates[: min(5, max(1, body.available_minutes // 10))]
-        initial_status = (
-            "awaiting_approval" if any(item.tier == 1 for item in selected) else "planned"
-        )
-        conn.execute(
-            text(
-                "insert into agent_runs (id, user_id, mode, status, input, observation, plan, "
-                "rationale, idempotency_key) values (:id, :u, :mode, :status, "
-                "cast(:input as jsonb), cast(:observation as jsonb), cast(:plan as jsonb), "
-                ":rationale, :key)"
-            ),
-            {
-                "id": run_id,
-                "u": user_id,
-                "mode": body.mode,
-                "status": initial_status,
-                "input": json.dumps(body.model_dump()),
-                "observation": json.dumps(
-                    {
-                        "due": int(observation.due),
-                        "concepts": int(observation.concepts),
-                        "pending_approvals": int(observation.pending_approvals),
-                        "observed_at": now.isoformat(),
-                    }
-                ),
-                "plan": json.dumps([item.model_dump() for item in selected]),
-                "rationale": "Selected from deterministic, ownership-scoped candidates.",
-                "key": body.idempotency_key,
-            },
-        )
-        conn.execute(
-            text(
-                "insert into agent_steps (run_id, step_no, node, status, input, output) "
-                "values (:r, 1, 'observe', 'completed', cast(:input as jsonb), '{}'::jsonb), "
-                "(:r, 2, 'generate_candidates', 'completed', '{}'::jsonb, cast(:output as jsonb)), "
-                "(:r, 3, 'plan', 'completed', '{}'::jsonb, cast(:plan as jsonb))"
-            ),
-            {
-                "r": run_id,
-                "input": json.dumps(body.model_dump()),
-                "output": json.dumps({"candidate_count": len(all_candidates)}),
-                "plan": json.dumps([item.model_dump() for item in selected]),
-            },
-        )
-        for item in selected:
-            action_id = uuid4()
-            idem = hashlib.sha256(f"{run_id}:{item.candidate_key}".encode()).hexdigest()
-            conn.execute(
-                text(
-                    "insert into proposed_actions (id, run_id, user_id, candidate_key, "
-                    "action_type, payload, tier, priority, status, idempotency_key) "
-                    "values (:id, :run, :u, :key, :type, cast(:payload as jsonb), "
-                    ":tier, :priority, :status, :idem)"
-                ),
-                {
-                    "id": action_id,
-                    "run": run_id,
-                    "u": user_id,
-                    "key": item.candidate_key,
-                    "type": item.action_type,
-                    "payload": json.dumps(item.payload),
-                    "tier": item.tier,
-                    "priority": item.priority,
-                    # Tier 0 is pre-authorized (queued for worker execution, not yet executed).
-                    "status": "approved" if item.tier == 0 else "proposed",
-                    "idem": idem,
-                },
-            )
-            if item.tier == 0:
-                _enqueue_job(conn, action_id, run_id, user_id, item.action_type, item.payload)
-            _audit(
-                conn,
-                user_id,
-                run_id,
-                action_id,
-                "agent",
-                "candidate_created",
-                {"candidate_key": item.candidate_key, "tier": item.tier, "priority": item.priority},
-            )
-        status = recompute_run_status(conn, run_id)
-    return RunOut(run_id=run_id, status=status, candidates=selected)
+        out = plan_run(conn, user_id, now, body)
+    assert out is not None
+    return out
 
 
 @router.get("/runs/{run_id}")

@@ -4,10 +4,14 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from recall_api.agent import RunIn, plan_run
 from recall_core.config import Settings
 from recall_core.events import ReminderDue, make_event
 from recall_core.learning.store import concept_mastery, count_due
+from recall_core.logging import get_logger
 from recall_core.outbox import enqueue
+
+log = get_logger("recall.ticks")
 
 
 def run_reminders(conn: Connection, cfg: Settings, now: datetime) -> dict[str, Any]:
@@ -62,6 +66,21 @@ def run_nightly(conn: Connection, cfg: Settings, now: datetime) -> dict[str, Any
                     "m": concept.effective_mastery,
                 },
             ).rowcount
+    agent_runs = 0
+    agent_failures = 0
+    for user in users:
+        body = RunIn(mode="proactive", idempotency_key=f"nightly-{now:%Y-%m-%d}")
+        try:
+            with conn.begin_nested():
+                planned = plan_run(
+                    conn, user.id, now, body, skip_open_duplicates=True, skip_if_empty=True
+                )
+        except Exception as exc:
+            agent_failures += 1
+            log.error("nightly_agent_run_failed", user_id=str(user.id), error=str(exc)[:200])
+            continue
+        if planned is not None and not planned.duplicate:
+            agent_runs += 1
     overdue, new = count_due(conn, cfg.default_user_id, now)
     weakest = [
         c.name
@@ -70,6 +89,8 @@ def run_nightly(conn: Connection, cfg: Settings, now: datetime) -> dict[str, Any
     ][:3]
     return {
         "snapshots_written": snapshots,
+        "agent_runs_created": agent_runs,
+        "agent_run_failures": agent_failures,
         "digest": {"due": overdue, "new": new, "weakest": weakest},
     }
 

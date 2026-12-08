@@ -8,19 +8,46 @@ from recall_core.outbox import enqueue
 
 log = get_logger("recall.learner")
 
+# An outcome only counts toward strategy weights if the first attempt after the intervention
+# happens within this window; later attempts reflect too many other influences. Outcomes with
+# no attempt yet stay unmeasured and do not affect planning.
+ATTRIBUTION_WINDOW_DAYS = 14
+IMPROVEMENT_EPSILON = 0.01
+
 
 class LearnerHandler:
     def on_attempt_submitted(self, conn: Connection, event: Event) -> None:
         payload = AttemptSubmitted.model_validate(event.payload)
         schedule = rebuild_question(conn, event.user_id, payload.question_id)
         mastery = rebuild_concept(conn, event.user_id, payload.concept_id)
-        conn.execute(
+        measured = conn.execute(
             text(
                 "update intervention_outcomes set mastery_after = :m, measured_at = now() "
-                "where user_id = :u and concept_id = :c and measured_at is null"
+                "where user_id = :u and concept_id = :c and measured_at is null "
+                "returning strategy, mastery_before, "
+                "(now() - created_at) <= make_interval(days => :window) as in_window"
             ),
-            {"m": mastery, "u": event.user_id, "c": payload.concept_id},
-        )
+            {
+                "m": mastery,
+                "u": event.user_id,
+                "c": payload.concept_id,
+                "window": ATTRIBUTION_WINDOW_DAYS,
+            },
+        ).all()
+        for outcome in measured:
+            if not outcome.in_window:
+                continue
+            improved = 1 if mastery - float(outcome.mastery_before) > IMPROVEMENT_EPSILON else 0
+            conn.execute(
+                text(
+                    "insert into strategy_stats (user_id, strategy, trials, successes, "
+                    "measured, improved) values (:u, :s, 0, 0, 1, :i) "
+                    "on conflict (user_id, strategy) do update set "
+                    "measured = strategy_stats.measured + 1, "
+                    "improved = strategy_stats.improved + :i, updated_at = now()"
+                ),
+                {"u": event.user_id, "s": outcome.strategy, "i": improved},
+            )
         LEARNER_UPDATES.labels("attempt").inc()
         enqueue(
             conn,
