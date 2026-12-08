@@ -1,7 +1,7 @@
-﻿from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
-from recall_api.agent import CandidateOut, generate_candidates
+from recall_api.agent import generate_candidates
 
 
 class _FakeResult:
@@ -21,7 +21,9 @@ class _Row:
 
 
 class _FakeConn:
-    def __init__(self, *, weights=None, weak=None, due=None, missing=None, rejected=None, open_keys=None):
+    def __init__(
+        self, *, weights=None, weak=None, due=None, missing=None, rejected=None, open_keys=None
+    ):
         self.weights = weights or []
         self.weak = weak or []
         self.due = due or []
@@ -47,7 +49,7 @@ class _FakeConn:
 
 
 def test_weakest_concepts_prioritized_first() -> None:
-    now = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
     c_weak = uuid4()
     c_mid = uuid4()
     conn = _FakeConn(
@@ -63,18 +65,26 @@ def test_weakest_concepts_prioritized_first() -> None:
 
 
 def test_insufficient_available_time_skips_oversized_session() -> None:
-    now = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
     cid = uuid4()
     # Hard concept (avg_diff=5.0 -> ~3.25 min/question), available_minutes=3 -> 0 questions fit
     conn = _FakeConn(
-        due=[_Row(concept_id=cid, name="TCP Congestion Control", due_count=5, avg_diff=5.0, mastery=0.3)]
+        due=[
+            _Row(
+                concept_id=cid,
+                name="TCP Congestion Control",
+                due_count=5,
+                avg_diff=5.0,
+                mastery=0.3,
+            )
+        ]
     )
     out = generate_candidates(conn, uuid4(), now, available_minutes=3)
     assert out == []
 
 
 def test_rejected_recommendation_suppressed_during_cooldown() -> None:
-    now = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
     cid = uuid4()
     conn = _FakeConn(
         weak=[_Row(id=cid, name="ACKed", mastery=0.30, attempts=2)],
@@ -85,7 +95,7 @@ def test_rejected_recommendation_suppressed_during_cooldown() -> None:
 
 
 def test_poor_outcome_strategy_downweighted() -> None:
-    now = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
     c1, c2 = uuid4(), uuid4()
     # review_concept had 0/8 improved outcomes -> lower weight than default 1.0
     conn = _FakeConn(
@@ -100,8 +110,10 @@ def test_poor_outcome_strategy_downweighted() -> None:
 
 
 def test_review_and_new_material_balanced() -> None:
-    now = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
-    weak = [_Row(id=uuid4(), name=f"Weak-{i}", mastery=0.2 + i * 0.05, attempts=2) for i in range(4)]
+    now = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+    weak = [
+        _Row(id=uuid4(), name=f"Weak-{i}", mastery=0.2 + i * 0.05, attempts=2) for i in range(4)
+    ]
     missing = [_Row(id=uuid4(), name=f"New-{i}") for i in range(3)]
     conn = _FakeConn(weak=weak, missing=missing)
     out = generate_candidates(conn, uuid4(), now, available_minutes=60)

@@ -1,9 +1,10 @@
-﻿from contextlib import contextmanager
+from contextlib import contextmanager
 from unittest.mock import MagicMock
 from uuid import uuid4
 
 import httpx
 import pytest
+
 from recall_core.outbox import OutboxRow
 from recall_relay import relay as relay_mod
 from recall_relay.relay import Relay, sign_webhook_payload

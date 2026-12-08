@@ -47,7 +47,8 @@ def test_generate_candidates_scopes_due_query_to_user_and_orders_deterministical
     ]
     missing_res = MagicMock()
     missing_res.all.return_value = []
-    empty_rej = MagicMock(); empty_rej.all.return_value = []
+    empty_rej = MagicMock()
+    empty_rej.all.return_value = []
     conn.execute.side_effect = [strat_res, weak_res, due_res, missing_res, empty_rej]
 
     cands = generate_candidates(conn, USER_ID, datetime(2026, 12, 4, 12, 0, tzinfo=UTC))

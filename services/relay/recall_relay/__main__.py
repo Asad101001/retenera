@@ -1,4 +1,4 @@
-﻿import signal
+import signal
 import threading
 
 from recall_core.config import get_settings

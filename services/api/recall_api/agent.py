@@ -165,8 +165,8 @@ def generate_candidates(
     ).all()
     for row in due:
         raw_due = int(row.due_count)
-        avg_diff = float(getattr(row, 'avg_diff', 3.0))
-        mastery = float(getattr(row, 'mastery', 0.25))
+        avg_diff = float(getattr(row, "avg_diff", 3.0))
+        mastery = float(getattr(row, "mastery", 0.25))
         per_q = 1.5 + max(1.0, min(5.0, avg_diff)) * 0.35
         max_fit_questions = int(available_minutes // per_q)
         if max_fit_questions < 1:
@@ -283,8 +283,12 @@ def generate_candidates(
 
     candidates.sort(key=lambda item: (-item.priority, item.candidate_key))
 
-    review_bucket = [c for c in candidates if c.action_type in {"review_concept", "schedule_session"}]
-    new_bucket = [c for c in candidates if c.action_type not in {"review_concept", "schedule_session"}]
+    review_bucket = [
+        c for c in candidates if c.action_type in {"review_concept", "schedule_session"}
+    ]
+    new_bucket = [
+        c for c in candidates if c.action_type not in {"review_concept", "schedule_session"}
+    ]
     balanced: list[CandidateOut] = []
     while (review_bucket or new_bucket) and len(balanced) < 8:
         for _ in range(2):

@@ -1,4 +1,4 @@
-﻿import hashlib
+import hashlib
 import hmac
 import time
 from typing import Any
@@ -19,7 +19,7 @@ log = get_logger("recall.relay")
 def sign_webhook_payload(secret: str, timestamp: str, raw_body: str) -> str:
     digest = hmac.new(
         secret.encode("utf-8"),
-        f"{timestamp}.{raw_body}".encode("utf-8"),
+        f"{timestamp}.{raw_body}".encode(),
         hashlib.sha256,
     ).hexdigest()
     return f"sha256={digest}"
