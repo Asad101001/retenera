@@ -20,12 +20,11 @@ from retenera_core.events import AttemptSubmitted, make_event
 from retenera_learner.handler import LearnerHandler
 
 USER = UUID("00000000-0000-0000-0000-000000000001")
-T0 = datetime(2026, 12, 10, 10, 0, tzinfo=UTC)
 
 
 class Clock:
     def __init__(self) -> None:
-        self.now = T0
+        self.now = datetime.now(UTC)
 
     def __call__(self) -> datetime:
         return self.now
@@ -202,9 +201,10 @@ def test_schedule_session_attribution_requires_completing_that_session(
             payload={"concept_id": str(cid), "due_questions": 2},
         )
     sid = UUID(res["session_id"])
+    base = datetime.now(UTC)
 
     # 1. Ordinary review outside the session must NOT falsely credit schedule_session
-    clock.now = T0 + timedelta(minutes=5)
+    clock.now = base + timedelta(minutes=5)
     a_free = client.post("/attempts", json={"question_id": str(q1), "grade": 5}).json()[
         "attempt_id"
     ]
@@ -223,7 +223,7 @@ def test_schedule_session_attribution_requires_completing_that_session(
     assert outcomes[0]["session_id"] == str(sid)
 
     # 2. Answering item 1 of 2 inside the session must NOT prematurely measure the session
-    clock.now = T0 + timedelta(minutes=10)
+    clock.now = base + timedelta(minutes=10)
     a1 = client.post(
         "/attempts", json={"question_id": str(q1), "grade": 4, "session_id": str(sid)}
     ).json()["attempt_id"]
@@ -239,7 +239,7 @@ def test_schedule_session_attribution_requires_completing_that_session(
     assert client.get("/agent/outcomes").json()[0]["measured_at"] is None
 
     # 3. Answering item 2 of 2 completes the session and credits schedule_session
-    clock.now = T0 + timedelta(minutes=15)
+    clock.now = base + timedelta(minutes=15)
     a2 = client.post(
         "/attempts", json={"question_id": str(q2), "grade": 5, "session_id": str(sid)}
     ).json()["attempt_id"]
@@ -286,9 +286,10 @@ def test_generate_quiz_attribution_requires_attempting_generated_question(
             payload={"concept_id": str(cid)},
         )
     generated_q = UUID(res["question_id"])
+    base = datetime.now(UTC)
 
     # 1. Answering the pre-existing question must NOT credit generate_quiz
-    clock.now = T0 + timedelta(minutes=5)
+    clock.now = base + timedelta(minutes=5)
     a_old = client.post("/attempts", json={"question_id": str(existing_q), "grade": 5}).json()[
         "attempt_id"
     ]
@@ -304,7 +305,7 @@ def test_generate_quiz_attribution_requires_attempting_generated_question(
     assert client.get("/agent/outcomes").json()[0]["measured_at"] is None
 
     # 2. Answering the generated question credits generate_quiz
-    clock.now = T0 + timedelta(minutes=10)
+    clock.now = base + timedelta(minutes=10)
     a_gen = client.post("/attempts", json={"question_id": str(generated_q), "grade": 5}).json()[
         "attempt_id"
     ]
@@ -326,6 +327,8 @@ def test_pre_intervention_attempt_is_never_attributed_to_future_intervention(
     client: TestClient, engine: Engine, clock: Clock
 ) -> None:
     cid, (q1,) = _seed_concept_with_questions(engine, 1)
+    t0 = datetime.now(UTC)
+    clock.now = t0
     with engine.begin() as conn:
         conn.execute(
             text(
@@ -333,7 +336,7 @@ def test_pre_intervention_attempt_is_never_attributed_to_future_intervention(
                 "(user_id, strategy, concept_id, mastery_before, created_at) "
                 "values (:u, 'review_concept', :c, 0.0, :created)"
             ),
-            {"u": USER, "c": cid, "created": T0 + timedelta(hours=1)},
+            {"u": USER, "c": cid, "created": t0 + timedelta(hours=1)},
         )
 
     a_early = client.post("/attempts", json={"question_id": str(q1), "grade": 5}).json()[
@@ -346,6 +349,6 @@ def test_pre_intervention_attempt_is_never_attributed_to_future_intervention(
         concept_id=cid,
         grade=5,
         session_id=None,
-        answered_at=T0,
+        answered_at=t0,
     )
     assert client.get("/agent/outcomes").json()[0]["measured_at"] is None
