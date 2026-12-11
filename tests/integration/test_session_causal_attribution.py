@@ -459,9 +459,7 @@ def test_legacy_completed_session_falls_back_to_latest_fully_answered_attempt(
     # Simulate a completed row created before migration 0014 added this column.
     with engine.begin() as conn:
         conn.execute(
-            text(
-                "update study_sessions set completed_by_attempt_id = null where id = :sid"
-            ),
+            text("update study_sessions set completed_by_attempt_id = null where id = :sid"),
             {"sid": sid},
         )
 
