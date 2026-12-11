@@ -66,3 +66,7 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+# Local backups & diagnostic transcripts
+backups/
+retenera-diagnostics-*.txt
