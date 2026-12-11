@@ -70,3 +70,4 @@ Thumbs.db
 # Local backups & diagnostic transcripts
 backups/
 retenera-diagnostics-*.txt
+*.dump
