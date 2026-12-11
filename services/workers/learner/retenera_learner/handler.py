@@ -60,10 +60,17 @@ class LearnerHandler:
         session_completed = False
         if session_id is not None:
             sess_row = conn.execute(
-                text("select status from study_sessions where id = :sid and user_id = :u"),
+                text(
+                    "select status, completed_by_attempt_id from study_sessions "
+                    "where id = :sid and user_id = :u"
+                ),
                 {"sid": session_id, "u": user_id},
             ).one_or_none()
-            session_completed = sess_row is not None and sess_row.status == "completed"
+            session_completed = (
+                sess_row is not None
+                and sess_row.status == "completed"
+                and sess_row.completed_by_attempt_id == attempt_id
+            )
 
         # 1. Session-bound interventions (schedule_session): measure only when that exact
         #    scheduled session completes; never credit from unrelated or partial attempts.
