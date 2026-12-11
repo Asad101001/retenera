@@ -352,3 +352,75 @@ def test_pre_intervention_attempt_is_never_attributed_to_future_intervention(
         answered_at=t0,
     )
     assert client.get("/agent/outcomes").json()[0]["measured_at"] is None
+
+
+def test_session_attribution_waits_for_the_actual_completing_attempt(
+    client: TestClient, engine: Engine, clock: Clock
+) -> None:
+    """Worker lag must not let an earlier attempt claim a completed session."""
+    cid, (q1, q2) = _seed_concept_with_questions(engine, 2)
+    run_id, action_id = _create_run_and_action(
+        engine,
+        "schedule_session",
+        f"session:{cid}",
+        f'{{"concept_id": "{cid}", "due_questions": 2}}',
+    )
+    with engine.begin() as conn:
+        result = execute_action(
+            conn,
+            user_id=USER,
+            run_id=run_id,
+            action_id=action_id,
+            action_type="schedule_session",
+            payload={"concept_id": str(cid), "due_questions": 2},
+        )
+    sid = UUID(result["session_id"])
+    base = datetime.now(UTC)
+
+    # Submit both attempts before processing either event, simulating a lagging worker.
+    clock.now = base + timedelta(minutes=1)
+    first = client.post(
+        "/attempts", json={"question_id": str(q1), "grade": 4, "session_id": str(sid)}
+    ).json()["attempt_id"]
+    clock.now = base + timedelta(minutes=2)
+    final = client.post(
+        "/attempts", json={"question_id": str(q2), "grade": 5, "session_id": str(sid)}
+    ).json()["attempt_id"]
+
+    with engine.connect() as conn:
+        completion = conn.execute(
+            text(
+                "select status, completed_by_attempt_id from study_sessions where id = :sid"
+            ),
+            {"sid": sid},
+        ).one()
+    assert completion.status == "completed"
+    assert str(completion.completed_by_attempt_id) == final
+
+    # The earlier event arrives after the session has already become completed.
+    _apply_attempt_event(
+        engine,
+        attempt_id=UUID(first),
+        question_id=q1,
+        concept_id=cid,
+        grade=4,
+        session_id=sid,
+        answered_at=base + timedelta(minutes=1),
+    )
+    outcome = client.get("/agent/outcomes").json()[0]
+    assert outcome["measured_at"] is None
+
+    # Only the attempt that actually completed the session may measure it.
+    _apply_attempt_event(
+        engine,
+        attempt_id=UUID(final),
+        question_id=q2,
+        concept_id=cid,
+        grade=5,
+        session_id=sid,
+        answered_at=base + timedelta(minutes=2),
+    )
+    outcome = client.get("/agent/outcomes").json()[0]
+    assert outcome["measured_at"] is not None
+    assert outcome["attribution_type"] == "session_completed"
+    assert outcome["attributed_attempt_id"] == final
