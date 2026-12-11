@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 import redis as redis_lib
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
@@ -192,13 +193,47 @@ def test_health_ready_and_minimal_ui(client: TestClient) -> None:
     assert client.get("/health").json() == {"status": "ok"}
     ready = client.get("/ready")
     assert ready.status_code == 200
-    assert ready.json() == {"postgres": "ok", "redis": "ok"}
+    assert ready.json() == {"postgres": "ok", "outbox": "ok", "redis": "ok"}
     home = client.get("/")
     assert home.status_code == 200
     assert "Retenera" in home.text
     partial = client.get("/ui/documents")
     assert partial.status_code == 200
     assert "No documents uploaded yet." in partial.text
+
+
+def test_ready_checks_blobstore_and_returns_503_on_failure(client: TestClient) -> None:
+    class _StubMinioClient:
+        def __init__(self, exists: bool) -> None:
+            self.exists = exists
+
+        def bucket_exists(self, bucket: str) -> bool:
+            return self.exists
+
+    class _StubMinioStore:
+        def __init__(self, exists: bool) -> None:
+            self.client = _StubMinioClient(exists)
+            self.bucket = "retenera"
+
+    assert isinstance(client.app, FastAPI)
+    original = client.app.state.blobstore
+    try:
+        client.app.state.blobstore = _StubMinioStore(True)
+        ok_resp = client.get("/ready")
+        assert ok_resp.status_code == 200
+        assert ok_resp.json() == {
+            "postgres": "ok",
+            "outbox": "ok",
+            "redis": "ok",
+            "blobstore": "ok",
+        }
+
+        client.app.state.blobstore = _StubMinioStore(False)
+        fail_resp = client.get("/ready")
+        assert fail_resp.status_code == 503
+        assert fail_resp.json()["blobstore"] == "error: BucketNotFound"
+    finally:
+        client.app.state.blobstore = original
 
 
 def test_correlation_id_flows_from_request_into_event(

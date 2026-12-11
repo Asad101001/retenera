@@ -7,6 +7,7 @@ import redis as redis_lib
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
 from retenera_core.blobstore import FilesystemBlobStore
@@ -15,7 +16,7 @@ from retenera_core.config import get_settings
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
 DB_URL = os.environ.get(
-    "TEST_DATABASE_URL", "postgresql+psycopg://retenera:retenera@localhost:5432/retenera_test"
+    "TEST_DATABASE_URL", "postgresql+psycopg://retenera:retenera@localhost:5433/retenera_test"
 )
 REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 REQUIRE_INTEGRATION = os.environ.get("REQUIRE_INTEGRATION") == "1"
@@ -27,8 +28,18 @@ def _unavailable(reason: str) -> None:
     pytest.skip(reason)
 
 
+def _validate_test_db_url(db_url: str) -> None:
+    parsed = make_url(db_url)
+    live_db = os.environ.get("POSTGRES_DB")
+    if parsed.database != "retenera_test" or (live_db and parsed.database == live_db):
+        pytest.fail(f"Refusing to run tests against non-test database: {parsed.database!r}")
+    if parsed.host not in {"localhost", "127.0.0.1", "::1"}:
+        pytest.fail(f"Refusing to run tests against non-local host: {parsed.host!r}")
+
+
 @pytest.fixture(scope="session")
 def engine() -> Iterator[Engine]:
+    _validate_test_db_url(DB_URL)
     os.environ["DATABASE_URL"] = DB_URL
     get_settings.cache_clear()
     eng = create_engine(DB_URL)
@@ -38,7 +49,8 @@ def engine() -> Iterator[Engine]:
     except OperationalError:
         _unavailable("postgres not available")
     cfg = Config(str(ROOT / "db" / "alembic.ini"))
-    command.downgrade(cfg, "base")
+    if os.environ.get("RESET_TEST_DB") == "1":
+        command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
     yield eng
     eng.dispose()
