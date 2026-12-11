@@ -96,6 +96,8 @@ class AttemptSubmitted(EventPayload):
     question_id: UUID
     concept_id: UUID
     grade: int
+    session_id: UUID | None = None
+    answered_at: datetime | None = None
 
 
 @register

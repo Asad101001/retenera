@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from retenera_api.ticks import TICKS
 from retenera_core.config import Settings
@@ -215,22 +216,27 @@ def submit_attempt(body: AttemptIn, request: Request) -> Any:
             if in_session is None:
                 raise HTTPException(409, "question is not assigned to this study session")
         now = _now(request)
-        inserted = conn.execute(
-            text(
-                "insert into attempts (id, user_id, question_id, session_id, grade, latency_ms, "
-                "answered_at) "
-                "values (:id, :u, :q, :sid, :grade, :latency, :at) on conflict (id) do nothing"
-            ),
-            {
-                "id": attempt_id,
-                "u": cfg.default_user_id,
-                "q": body.question_id,
-                "sid": body.session_id,
-                "grade": body.grade,
-                "latency": body.latency_ms,
-                "at": now,
-            },
-        ).rowcount
+        try:
+            with conn.begin_nested():
+                inserted = conn.execute(
+                    text(
+                        "insert into attempts (id, user_id, question_id, session_id, grade, "
+                        "latency_ms, answered_at) "
+                        "values (:id, :u, :q, :sid, :grade, :latency, :at) "
+                        "on conflict (id) do nothing"
+                    ),
+                    {
+                        "id": attempt_id,
+                        "u": cfg.default_user_id,
+                        "q": body.question_id,
+                        "sid": body.session_id,
+                        "grade": body.grade,
+                        "latency": body.latency_ms,
+                        "at": now,
+                    },
+                ).rowcount
+        except IntegrityError as exc:
+            raise HTTPException(409, "question already answered in this study session") from exc
         if not inserted:
             existing = conn.execute(
                 text("select question_id, user_id, session_id from attempts where id = :id"),
@@ -254,11 +260,19 @@ def submit_attempt(body: AttemptIn, request: Request) -> Any:
                     question_id=body.question_id,
                     concept_id=question.concept_id,
                     grade=body.grade,
+                    session_id=body.session_id,
+                    answered_at=now,
                 ),
                 user_id=cfg.default_user_id,
             ),
         )
         if body.session_id is not None:
+            total_items = int(
+                conn.execute(
+                    text("select count(*) from study_session_items where session_id = :sid"),
+                    {"sid": body.session_id},
+                ).scalar_one()
+            )
             remaining = int(
                 conn.execute(
                     text(
@@ -273,7 +287,7 @@ def submit_attempt(body: AttemptIn, request: Request) -> Any:
                     {"sid": body.session_id, "u": cfg.default_user_id},
                 ).scalar_one()
             )
-            if remaining == 0:
+            if total_items > 0 and remaining == 0:
                 conn.execute(
                     text(
                         "update study_sessions "

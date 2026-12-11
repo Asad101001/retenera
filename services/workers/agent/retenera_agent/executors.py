@@ -160,6 +160,17 @@ def commit_action(
     else:
         raise ValueError(f"unsupported action_type: {prep.action_type}")
 
+    outcome_session_id = (
+        UUID(str(result["session_id"]))
+        if prep.action_type == "schedule_session" and result.get("session_id")
+        else None
+    )
+    outcome_question_id = (
+        UUID(str(result["question_id"]))
+        if prep.action_type == "generate_quiz" and result.get("question_id")
+        else None
+    )
+
     if prep.concept_id is not None and prep.action_type in {
         "review_concept",
         "generate_quiz",
@@ -168,14 +179,17 @@ def commit_action(
         conn.execute(
             text(
                 "insert into intervention_outcomes "
-                "(user_id, action_id, strategy, concept_id, mastery_before) "
-                "values (:u, :a, :s, :cid, :m) on conflict (action_id) do nothing"
+                "(user_id, action_id, strategy, concept_id, session_id, question_id, "
+                "mastery_before) "
+                "values (:u, :a, :s, :cid, :sid, :qid, :m) on conflict (action_id) do nothing"
             ),
             {
                 "u": user_id,
                 "a": action_id,
                 "s": prep.action_type,
                 "cid": prep.concept_id,
+                "sid": outcome_session_id,
+                "qid": outcome_question_id,
                 "m": prep.mastery_before,
             },
         )
@@ -282,6 +296,8 @@ def _commit_schedule_session(
         {"u": user_id, "cid": concept_id, "lim": due_limit},
     ).all()
     qids = [r.id for r in q_rows]
+    if not qids:
+        raise ValueError(f"cannot schedule study session for concept {concept_id}: no questions")
     est_minutes = max(5, len(qids) * 2)
 
     sid = conn.execute(

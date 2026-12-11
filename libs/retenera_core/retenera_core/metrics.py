@@ -60,3 +60,9 @@ LEARNER_UPDATES = Counter("retenera_learner_updates_total", "Learner state rebui
 DEAD_LETTERED = Counter(
     "retenera_dead_lettered_total", "Messages moved to a DLQ", ["group", "reason"]
 )
+
+INTERVENTION_ATTRIBUTIONS = Counter(
+    "retenera_intervention_attributions_total",
+    "Causal intervention outcome attributions",
+    ["strategy", "outcome"],
+)
