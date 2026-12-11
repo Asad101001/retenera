@@ -40,7 +40,7 @@ def clock() -> Clock:
 def client(
     clean: None,
     engine: Engine,
-    redis_client: "redis_lib.Redis[str]",
+    redis_client: redis_lib.Redis[str],
     blobstore: FilesystemBlobStore,
     clock: Clock,
 ) -> Iterator[TestClient]:
@@ -160,17 +160,14 @@ def test_session_completion_invariants_enforced_at_api_and_db(
     assert client.post(f"/agent/sessions/{sid}/complete").status_code == 409
 
     # 2. DB trigger also blocks raw SQL completion while unanswered items remain
-    with pytest.raises(IntegrityError):
-        with engine.begin() as conn:
-            conn.execute(
-                text("update study_sessions set status = 'completed' where id = :sid"),
-                {"sid": sid},
-            )
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(
+            text("update study_sessions set status = 'completed' where id = :sid"),
+            {"sid": sid},
+        )
 
     # 3. Answer 1 of 2 items -> still 409 on /complete; duplicate question in same session -> 409
-    r1 = client.post(
-        "/attempts", json={"question_id": str(q1), "grade": 4, "session_id": str(sid)}
-    )
+    r1 = client.post("/attempts", json={"question_id": str(q1), "grade": 4, "session_id": str(sid)})
     assert r1.status_code == 202
     assert client.post(f"/agent/sessions/{sid}/complete").status_code == 409
     dup_q = client.post(
@@ -179,9 +176,7 @@ def test_session_completion_invariants_enforced_at_api_and_db(
     assert dup_q.status_code == 409
 
     # 4. Answer 2 of 2 items -> auto-completes, and /complete is idempotent 200
-    r2 = client.post(
-        "/attempts", json={"question_id": str(q2), "grade": 5, "session_id": str(sid)}
-    )
+    r2 = client.post("/attempts", json={"question_id": str(q2), "grade": 5, "session_id": str(sid)})
     assert r2.status_code == 202
     assert client.get(f"/agent/sessions/{sid}").json()["status"] == "completed"
     assert client.post(f"/agent/sessions/{sid}/complete").status_code == 200
