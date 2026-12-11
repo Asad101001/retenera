@@ -389,9 +389,7 @@ def test_session_attribution_waits_for_the_actual_completing_attempt(
 
     with engine.connect() as conn:
         completion = conn.execute(
-            text(
-                "select status, completed_by_attempt_id from study_sessions where id = :sid"
-            ),
+            text("select status, completed_by_attempt_id from study_sessions where id = :sid"),
             {"sid": sid},
         ).one()
     assert completion.status == "completed"
@@ -411,6 +409,74 @@ def test_session_attribution_waits_for_the_actual_completing_attempt(
     assert outcome["measured_at"] is None
 
     # Only the attempt that actually completed the session may measure it.
+    _apply_attempt_event(
+        engine,
+        attempt_id=UUID(final),
+        question_id=q2,
+        concept_id=cid,
+        grade=5,
+        session_id=sid,
+        answered_at=base + timedelta(minutes=2),
+    )
+    outcome = client.get("/agent/outcomes").json()[0]
+    assert outcome["measured_at"] is not None
+    assert outcome["attribution_type"] == "session_completed"
+    assert outcome["attributed_attempt_id"] == final
+
+
+def test_legacy_completed_session_falls_back_to_latest_fully_answered_attempt(
+    client: TestClient, engine: Engine, clock: Clock
+) -> None:
+    """Pre-0014 completed sessions can still attribute delayed attempt events safely."""
+    cid, (q1, q2) = _seed_concept_with_questions(engine, 2)
+    run_id, action_id = _create_run_and_action(
+        engine,
+        "schedule_session",
+        f"session:{cid}",
+        f'{{"concept_id": "{cid}", "due_questions": 2}}',
+    )
+    with engine.begin() as conn:
+        result = execute_action(
+            conn,
+            user_id=USER,
+            run_id=run_id,
+            action_id=action_id,
+            action_type="schedule_session",
+            payload={"concept_id": str(cid), "due_questions": 2},
+        )
+    sid = UUID(result["session_id"])
+    base = datetime.now(UTC)
+
+    clock.now = base + timedelta(minutes=1)
+    first = client.post(
+        "/attempts", json={"question_id": str(q1), "grade": 4, "session_id": str(sid)}
+    ).json()["attempt_id"]
+    clock.now = base + timedelta(minutes=2)
+    final = client.post(
+        "/attempts", json={"question_id": str(q2), "grade": 5, "session_id": str(sid)}
+    ).json()["attempt_id"]
+
+    # Simulate a completed row created before migration 0014 added this column.
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "update study_sessions set completed_by_attempt_id = null where id = :sid"
+            ),
+            {"sid": sid},
+        )
+
+    _apply_attempt_event(
+        engine,
+        attempt_id=UUID(first),
+        question_id=q1,
+        concept_id=cid,
+        grade=4,
+        session_id=sid,
+        answered_at=base + timedelta(minutes=1),
+    )
+    outcome = client.get("/agent/outcomes").json()[0]
+    assert outcome["measured_at"] is None
+
     _apply_attempt_event(
         engine,
         attempt_id=UUID(final),

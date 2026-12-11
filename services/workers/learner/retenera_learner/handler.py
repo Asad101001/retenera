@@ -66,11 +66,33 @@ class LearnerHandler:
                 ),
                 {"sid": session_id, "u": user_id},
             ).one_or_none()
-            session_completed = (
-                sess_row is not None
-                and sess_row.status == "completed"
-                and sess_row.completed_by_attempt_id == attempt_id
-            )
+            if sess_row is not None and sess_row.status == "completed":
+                completing_attempt_id = sess_row.completed_by_attempt_id
+                if completing_attempt_id is None:
+                    # Pre-0014 sessions lack a recorded completing attempt. Infer it
+                    # only when every assigned item has an answer.
+                    completing_attempt_id = conn.execute(
+                        text(
+                            "select a.id from attempts a "
+                            "join study_session_items si "
+                            "on si.session_id = a.session_id and si.question_id = a.question_id "
+                            "where a.session_id = :sid and a.user_id = :u "
+                            "and (select count(*) from study_session_items "
+                            "     where session_id = :sid) > 0 "
+                            "and not exists ("
+                            "  select 1 from study_session_items missing "
+                            "  where missing.session_id = :sid "
+                            "  and not exists ("
+                            "    select 1 from attempts answered "
+                            "    where answered.session_id = :sid and answered.user_id = :u "
+                            "    and answered.question_id = missing.question_id"
+                            "  )"
+                            ") "
+                            "order by a.answered_at desc, a.id desc limit 1"
+                        ),
+                        {"sid": session_id, "u": user_id},
+                    ).scalar_one_or_none()
+                session_completed = completing_attempt_id == attempt_id
 
         # 1. Session-bound interventions (schedule_session): measure only when that exact
         #    scheduled session completes; never credit from unrelated or partial attempts.
