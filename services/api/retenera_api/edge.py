@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -215,3 +215,58 @@ async def receive_n8n_webhook(request: Request) -> dict[str, Any]:
         if inserted is None:
             return {"status": "duplicate", "event_id": payload.event_id}
     return {"status": "accepted", "event_id": payload.event_id, "action": payload.action}
+
+
+@router.get("/webhook-deliveries")
+def list_webhook_deliveries(
+    request: Request,
+    status: str | None = None,
+    limit: int = 25,
+) -> list[dict[str, Any]]:
+    limit = max(1, min(limit, 100))
+    with request.app.state.engine.connect() as conn:
+        if status:
+            rows = (
+                conn.execute(
+                    text(
+                        "select id, event_id, destination, status, attempt_count, max_attempts, "
+                        "next_attempt_at, last_error, delivered_at, created_at "
+                        "from webhook_deliveries where status = :st "
+                        "order by updated_at desc limit :lim"
+                    ),
+                    {"st": status, "lim": limit},
+                )
+                .mappings()
+                .all()
+            )
+        else:
+            rows = (
+                conn.execute(
+                    text(
+                        "select id, event_id, destination, status, attempt_count, max_attempts, "
+                        "next_attempt_at, last_error, delivered_at, created_at "
+                        "from webhook_deliveries order by updated_at desc limit :lim"
+                    ),
+                    {"lim": limit},
+                )
+                .mappings()
+                .all()
+            )
+    return [dict(r) for r in rows]
+
+
+@router.post("/webhook-deliveries/{delivery_id}/retry")
+def retry_webhook_delivery(delivery_id: UUID, request: Request) -> dict[str, Any]:
+    with request.app.state.engine.begin() as conn:
+        row = conn.execute(
+            text(
+                "update webhook_deliveries "
+                "set status = 'pending', attempt_count = 0, next_attempt_at = now(), "
+                "last_error = null, updated_at = now() "
+                "where id = :id and status = 'failed' returning id, status"
+            ),
+            {"id": delivery_id},
+        ).one_or_none()
+        if row is None:
+            raise HTTPException(404, "failed webhook delivery not found")
+    return {"id": str(row.id), "status": row.status}

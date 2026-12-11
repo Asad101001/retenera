@@ -193,7 +193,12 @@ def test_health_ready_and_minimal_ui(client: TestClient) -> None:
     assert client.get("/health").json() == {"status": "ok"}
     ready = client.get("/ready")
     assert ready.status_code == 200
-    assert ready.json() == {"postgres": "ok", "outbox": "ok", "redis": "ok"}
+    assert ready.json() == {
+        "postgres": "ok",
+        "outbox": "ok",
+        "webhook_deliveries": "ok",
+        "redis": "ok",
+    }
     home = client.get("/")
     assert home.status_code == 200
     assert "Retenera" in home.text
@@ -224,6 +229,7 @@ def test_ready_checks_blobstore_and_returns_503_on_failure(client: TestClient) -
         assert ok_resp.json() == {
             "postgres": "ok",
             "outbox": "ok",
+            "webhook_deliveries": "ok",
             "redis": "ok",
             "blobstore": "ok",
         }

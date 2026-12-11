@@ -10,8 +10,24 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from retenera_core.logging import get_logger
-from retenera_core.metrics import OUTBOX_PUBLISHED, OUTBOX_UNSENT
-from retenera_core.outbox import claim_unsent, count_unsent, mark_sent
+from retenera_core.metrics import (
+    OUTBOX_PUBLISHED,
+    OUTBOX_UNSENT,
+    WEBHOOK_DELIVERIES,
+    WEBHOOK_DELIVERIES_FAILED,
+    WEBHOOK_DELIVERIES_PENDING,
+)
+from retenera_core.outbox import (
+    WebhookDeliveryRow,
+    claim_due_webhook_deliveries,
+    claim_unsent,
+    count_unsent,
+    count_webhook_deliveries,
+    enqueue_webhook_delivery,
+    mark_sent,
+    mark_webhook_delivered,
+    mark_webhook_failed,
+)
 
 log = get_logger("retenera.relay")
 
@@ -35,6 +51,10 @@ class Relay:
         doc_ready_webhook_url: str | None = None,
         hmac_secret: str = "",
         webhook_timeout_seconds: float = 5.0,
+        max_webhook_attempts: int = 5,
+        webhook_base_backoff_seconds: float = 5.0,
+        webhook_max_backoff_seconds: float = 300.0,
+        webhook_lease_seconds: float = 30.0,
     ) -> None:
         self.engine = engine
         self.redis = redis_client
@@ -42,23 +62,72 @@ class Relay:
         self.doc_ready_webhook_url = doc_ready_webhook_url
         self.hmac_secret = hmac_secret
         self.webhook_timeout_seconds = webhook_timeout_seconds
+        self.max_webhook_attempts = max_webhook_attempts
+        self.webhook_base_backoff_seconds = webhook_base_backoff_seconds
+        self.webhook_max_backoff_seconds = webhook_max_backoff_seconds
+        self.webhook_lease_seconds = webhook_lease_seconds
 
-    def _dispatch_doc_ready_webhook(self, raw_body: str) -> None:
-        if not self.doc_ready_webhook_url:
-            return
-        headers: dict[str, str] = {"Content-Type": "application/json"}
+    def _send_webhook(self, delivery: WebhookDeliveryRow) -> None:
+        headers: dict[str, str] = {
+            "Content-Type": "application/json",
+            "x-idempotency-key": delivery.idempotency_key,
+        }
         if self.hmac_secret:
             ts = str(int(time.time()))
             headers["x-retenera-timestamp"] = ts
-            headers["x-retenera-signature"] = sign_webhook_payload(self.hmac_secret, ts, raw_body)
+            headers["x-retenera-signature"] = sign_webhook_payload(
+                self.hmac_secret, ts, delivery.body
+            )
         resp = httpx.post(
-            self.doc_ready_webhook_url,
-            content=raw_body.encode("utf-8"),
+            delivery.url,
+            content=delivery.body.encode("utf-8"),
             headers=headers,
             timeout=self.webhook_timeout_seconds,
         )
         resp.raise_for_status()
-        log.info("n8n_doc_ready_webhook_sent", status_code=resp.status_code)
+
+    def deliver_pending_webhooks(self) -> int:
+        with self.engine.begin() as conn:
+            due = claim_due_webhook_deliveries(
+                conn, self.batch, lease_seconds=self.webhook_lease_seconds
+            )
+        if not due:
+            return 0
+        for delivery in due:
+            try:
+                self._send_webhook(delivery)
+            except httpx.HTTPError as exc:
+                with self.engine.begin() as conn:
+                    status = mark_webhook_failed(
+                        conn,
+                        delivery.id,
+                        error=str(exc),
+                        attempt_count=delivery.attempt_count,
+                        max_attempts=delivery.max_attempts,
+                        base_backoff_seconds=self.webhook_base_backoff_seconds,
+                        max_backoff_seconds=self.webhook_max_backoff_seconds,
+                    )
+                outcome = "failed" if status == "failed" else "retry"
+                WEBHOOK_DELIVERIES.labels(delivery.destination, outcome).inc()
+                log.warning(
+                    "webhook_delivery_failed",
+                    delivery_id=str(delivery.id),
+                    destination=delivery.destination,
+                    attempt=delivery.attempt_count + 1,
+                    max_attempts=delivery.max_attempts,
+                    status=status,
+                    error=str(exc),
+                )
+            else:
+                with self.engine.begin() as conn:
+                    mark_webhook_delivered(conn, delivery.id)
+                WEBHOOK_DELIVERIES.labels(delivery.destination, "delivered").inc()
+                log.info(
+                    "webhook_delivery_succeeded",
+                    delivery_id=str(delivery.id),
+                    destination=delivery.destination,
+                )
+        return len(due)
 
     def publish_batch(self) -> int:
         with self.engine.begin() as conn:
@@ -69,16 +138,23 @@ class Relay:
             for row in rows:
                 pipe.xadd(row.stream, {"event": row.body})
             pipe.execute()
+            if self.doc_ready_webhook_url:
+                for row in rows:
+                    if row.event_type == "document.extracted":
+                        enqueue_webhook_delivery(
+                            conn,
+                            event_id=row.id,
+                            destination="n8n:doc_ready",
+                            url=self.doc_ready_webhook_url,
+                            payload_json=row.body,
+                            max_attempts=self.max_webhook_attempts,
+                        )
             mark_sent(conn, [row.id for row in rows])
         for row in rows:
             OUTBOX_PUBLISHED.labels(row.event_type).inc()
-        for row in rows:
-            if row.event_type == "document.extracted":
-                try:
-                    self._dispatch_doc_ready_webhook(row.body)
-                except httpx.HTTPError as exc:
-                    log.warning("n8n_doc_ready_webhook_failed", error=str(exc))
         log.info("outbox_published", count=len(rows))
+        if self.doc_ready_webhook_url:
+            self.deliver_pending_webhooks()
         return len(rows)
 
     def run_forever(self, stop: Any, poll_seconds: float = 0.5) -> None:
@@ -86,11 +162,14 @@ class Relay:
         while not stop.is_set():
             try:
                 published = self.publish_batch()
+                delivered = self.deliver_pending_webhooks()
                 if time.monotonic() - last_gauge > 5:
                     with self.engine.connect() as conn:
                         OUTBOX_UNSENT.set(count_unsent(conn))
+                        WEBHOOK_DELIVERIES_PENDING.set(count_webhook_deliveries(conn, "pending"))
+                        WEBHOOK_DELIVERIES_FAILED.set(count_webhook_deliveries(conn, "failed"))
                     last_gauge = time.monotonic()
-                if published == 0:
+                if published == 0 and delivered == 0:
                     stop.wait(poll_seconds)
             except (RedisError, SQLAlchemyError, httpx.HTTPError) as exc:
                 log.warning("relay_delivery_retry_scheduled", error=str(exc))

@@ -76,7 +76,8 @@ def clean(engine: Engine, redis_client: "redis_lib.Redis[str]") -> None:
                 "attempts, learner_state, question_schedule, ticks, reminders, "
                 "study_session_items, study_sessions, material_requests, intervention_outcomes, "
                 "agent_runs, proposed_actions, agent_steps, agent_jobs, audit_log, "
-                "strategy_stats, outbox, processed_events restart identity cascade"
+                "strategy_stats, webhook_deliveries, outbox, "
+                "processed_events restart identity cascade"
             )
         )
     redis_client.flushdb()

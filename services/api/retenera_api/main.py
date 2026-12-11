@@ -31,7 +31,7 @@ from retenera_core.logging import (
     new_correlation_id,
 )
 from retenera_core.metrics import HTTP_SECONDS
-from retenera_core.outbox import enqueue
+from retenera_core.outbox import count_webhook_deliveries, enqueue
 from retenera_core.tracing import setup_tracing, span
 
 log = get_logger("retenera.api")
@@ -166,11 +166,16 @@ def create_app(
                         text("select count(*) from outbox where sent_at is null")
                     ).scalar_one()
                 )
+                failed_webhooks = count_webhook_deliveries(conn, "failed")
             checks["postgres"] = "ok"
             checks["outbox"] = "ok" if unsent < 1000 else f"backlog:{unsent}"
+            checks["webhook_deliveries"] = (
+                "ok" if failed_webhooks == 0 else f"degraded:failed={failed_webhooks}"
+            )
         except Exception as exc:
             checks["postgres"] = f"error: {exc.__class__.__name__}"
             checks["outbox"] = "unavailable"
+            checks["webhook_deliveries"] = "unavailable"
         try:
             request.app.state.redis.ping()
             checks["redis"] = "ok"
@@ -184,7 +189,10 @@ def create_app(
             except Exception as exc:
                 checks["blobstore"] = f"error: {exc.__class__.__name__}"
         healthy = all(
-            v == "ok" or (k == "outbox" and v.startswith("backlog:")) for k, v in checks.items()
+            v == "ok"
+            or (k == "outbox" and v.startswith("backlog:"))
+            or (k == "webhook_deliveries" and v.startswith("degraded:"))
+            for k, v in checks.items()
         )
         return JSONResponse(checks, status_code=200 if healthy else 503)
 

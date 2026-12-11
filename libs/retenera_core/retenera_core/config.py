@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     n8n_hmac_secret: str = ""
     allow_insecure_webhooks: bool = False
     n8n_webhook_timeout_seconds: float = 5.0
+    n8n_webhook_max_attempts: int = 5
+    n8n_webhook_base_backoff_seconds: float = 5.0
+    n8n_webhook_max_backoff_seconds: float = 300.0
     max_deliveries: int = 5
     internal_api_token: str = ""
     reminder_bucket_hours: int = 6
