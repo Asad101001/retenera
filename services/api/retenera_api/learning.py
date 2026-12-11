@@ -138,7 +138,7 @@ def get_due(
                     "from study_session_items si "
                     "join questions q on q.id = si.question_id and q.user_id = :u "
                     "join concepts c on c.id = q.concept_id and c.user_id = :u "
-                    "left join schedule s on s.question_id = q.id and s.user_id = :u "
+                    "left join question_schedule s on s.question_id = q.id and s.user_id = :u "
                     "where si.session_id = :sid "
                     "and not exists ("
                     "  select 1 from attempts a "
@@ -237,7 +237,7 @@ def submit_attempt(body: AttemptIn, request: Request) -> Any:
                 "join study_session_items si on si.session_id = ss.id "
                 "where ss.user_id = :u and ss.status = 'scheduled' "
                 "and si.question_id = :q "
-                "and (:sid is null or ss.id = :sid)"
+                "and (cast(:sid as uuid) is null or ss.id = cast(:sid as uuid))"
             ),
             {"u": cfg.default_user_id, "q": body.question_id, "sid": body.session_id},
         ).all()

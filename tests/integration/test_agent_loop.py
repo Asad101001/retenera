@@ -215,3 +215,16 @@ def test_repeated_execution_failures_lower_the_weight_but_never_to_zero(
     with engine.connect() as conn:
         weight = _action_success_weights(conn, USER)["review_concept"]
     assert 0.25 <= weight < 0.5
+
+
+def test_overlapping_interventions_with_null_action_id_credit_only_latest(
+    clean: None, engine: Engine
+) -> None:
+    cid = _concept(engine)
+    _outcome(engine, cid, age_days=2, before=0.0)
+    _outcome(engine, cid, age_days=1, before=0.0)
+    _attempt(engine, cid, grade=5)
+    assert _stats(engine) == (0, 0, 1, 1)
+    assert (
+        _count(engine, "select count(*) from intervention_outcomes where measured_at is null") == 0
+    )

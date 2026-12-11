@@ -179,8 +179,8 @@ def create_app(
         blobstore = getattr(request.app.state, "blobstore", None)
         if blobstore is not None and hasattr(blobstore, "client") and hasattr(blobstore, "bucket"):
             try:
-                blobstore.client.head_bucket(Bucket=blobstore.bucket)
-                checks["blobstore"] = "ok"
+                exists = blobstore.client.bucket_exists(blobstore.bucket)
+                checks["blobstore"] = "ok" if exists else "error: BucketNotFound"
             except Exception as exc:
                 checks["blobstore"] = f"error: {exc.__class__.__name__}"
         healthy = all(

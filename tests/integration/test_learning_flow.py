@@ -390,3 +390,35 @@ def test_review_page_is_served(client: TestClient) -> None:
     response = client.get("/review")
     assert response.status_code == 200
     assert "Show answer" in response.text
+
+
+def test_session_due_and_null_session_attempt_queries_succeed(
+    client: TestClient, engine: Engine
+) -> None:
+    q1, q2 = _seed(engine, 1, 2)
+    with engine.begin() as conn:
+        cid = conn.execute(
+            text("select concept_id from questions where id = :q"), {"q": q1}
+        ).scalar_one()
+        sid = conn.execute(
+            text(
+                "insert into study_sessions (user_id, concept_id, scheduled_for, status) "
+                "values (:u, :c, now(), 'scheduled') returning id"
+            ),
+            {"u": USER, "c": cid},
+        ).scalar_one()
+        conn.execute(
+            text(
+                "insert into study_session_items (session_id, question_id, seq) "
+                "values (:s, :q1, 1), (:s, :q2, 2)"
+            ),
+            {"s": sid, "q1": q1, "q2": q2},
+        )
+
+    due = client.get("/due", params={"session_id": str(sid)}).json()
+    assert [item["question_id"] for item in due] == [str(q1), str(q2)]
+    assert all(item["is_new"] for item in due)
+
+    # Submitting an attempt with session_id=None must not fail with Postgres datatype mismatch
+    resp = _answer(client, q1, 4, session_id=None)
+    assert resp.status_code == 202
