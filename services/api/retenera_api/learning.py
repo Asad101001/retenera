@@ -124,13 +124,15 @@ def get_due(
         if session_id is not None:
             session_row = conn.execute(
                 text(
-                    "select id, concept_id, created_at from study_sessions "
+                    "select id, concept_id, status from study_sessions "
                     "where id = :sid and user_id = :u"
                 ),
                 {"sid": session_id, "u": cfg.default_user_id},
             ).one_or_none()
             if session_row is None:
                 raise HTTPException(404, "study session not found")
+            if session_row.status in {"completed", "cancelled", "abandoned"}:
+                raise HTTPException(409, f"study session is {session_row.status}")
             session_rows = conn.execute(
                 text(
                     "select q.id as question_id, q.concept_id, c.name as concept_name, "
@@ -142,15 +144,13 @@ def get_due(
                     "where si.session_id = :sid "
                     "and not exists ("
                     "  select 1 from attempts a "
-                    "  where a.user_id = :u and a.question_id = q.id "
-                    "  and a.answered_at >= :created_at"
+                    "  where a.user_id = :u and a.session_id = :sid and a.question_id = q.id"
                     ") "
                     "order by si.seq asc limit :lim"
                 ),
                 {
                     "sid": session_id,
                     "u": cfg.default_user_id,
-                    "created_at": session_row.created_at,
                     "lim": limit,
                 },
             ).all()
@@ -194,25 +194,53 @@ def submit_attempt(body: AttemptIn, request: Request) -> Any:
         ).one_or_none()
         if question is None:
             raise HTTPException(404, "question not found")
+        if body.session_id is not None:
+            sess = conn.execute(
+                text(
+                    "select id, status from study_sessions "
+                    "where id = :sid and user_id = :u for update"
+                ),
+                {"sid": body.session_id, "u": cfg.default_user_id},
+            ).one_or_none()
+            if sess is None:
+                raise HTTPException(404, "study session not found")
+            if sess.status not in {"scheduled", "in_progress"}:
+                raise HTTPException(409, f"study session is already {sess.status}")
+            in_session = conn.execute(
+                text(
+                    "select 1 from study_session_items where session_id = :sid and question_id = :q"
+                ),
+                {"sid": body.session_id, "q": body.question_id},
+            ).one_or_none()
+            if in_session is None:
+                raise HTTPException(409, "question is not assigned to this study session")
+        now = _now(request)
         inserted = conn.execute(
             text(
-                "insert into attempts (id, user_id, question_id, grade, latency_ms, answered_at) "
-                "values (:id, :u, :q, :grade, :latency, :at) on conflict (id) do nothing"
+                "insert into attempts (id, user_id, question_id, session_id, grade, latency_ms, "
+                "answered_at) "
+                "values (:id, :u, :q, :sid, :grade, :latency, :at) on conflict (id) do nothing"
             ),
             {
                 "id": attempt_id,
                 "u": cfg.default_user_id,
                 "q": body.question_id,
+                "sid": body.session_id,
                 "grade": body.grade,
                 "latency": body.latency_ms,
-                "at": _now(request),
+                "at": now,
             },
         ).rowcount
         if not inserted:
             existing = conn.execute(
-                text("select question_id, user_id from attempts where id = :id"), {"id": attempt_id}
+                text("select question_id, user_id, session_id from attempts where id = :id"),
+                {"id": attempt_id},
             ).one()
-            if existing.question_id != body.question_id or existing.user_id != cfg.default_user_id:
+            if (
+                existing.question_id != body.question_id
+                or existing.user_id != cfg.default_user_id
+                or existing.session_id != body.session_id
+            ):
                 raise HTTPException(409, "attempt_id already used for a different attempt")
             return JSONResponse(
                 AttemptOut(attempt_id=attempt_id, duplicate=True).model_dump(mode="json"),
@@ -230,37 +258,40 @@ def submit_attempt(body: AttemptIn, request: Request) -> Any:
                 user_id=cfg.default_user_id,
             ),
         )
-        candidate_sessions = conn.execute(
-            text(
-                "select distinct ss.id, ss.created_at "
-                "from study_sessions ss "
-                "join study_session_items si on si.session_id = ss.id "
-                "where ss.user_id = :u and ss.status = 'scheduled' "
-                "and si.question_id = :q "
-                "and (cast(:sid as uuid) is null or ss.id = cast(:sid as uuid))"
-            ),
-            {"u": cfg.default_user_id, "q": body.question_id, "sid": body.session_id},
-        ).all()
-        for sess in candidate_sessions:
-            remaining = conn.execute(
-                text(
-                    "select count(*) from study_session_items si "
-                    "where si.session_id = :sid "
-                    "and not exists ("
-                    "  select 1 from attempts a "
-                    "  where a.user_id = :u and a.question_id = si.question_id "
-                    "  and a.answered_at >= :created_at"
-                    ")"
-                ),
-                {"sid": sess.id, "u": cfg.default_user_id, "created_at": sess.created_at},
-            ).scalar_one()
+        if body.session_id is not None:
+            remaining = int(
+                conn.execute(
+                    text(
+                        "select count(*) from study_session_items si "
+                        "where si.session_id = :sid "
+                        "and not exists ("
+                        "  select 1 from attempts a "
+                        "  where a.user_id = :u and a.session_id = :sid "
+                        "  and a.question_id = si.question_id"
+                        ")"
+                    ),
+                    {"sid": body.session_id, "u": cfg.default_user_id},
+                ).scalar_one()
+            )
             if remaining == 0:
                 conn.execute(
                     text(
-                        "update study_sessions set status = 'completed', completed_at = :now "
+                        "update study_sessions "
+                        "set status = 'completed', started_at = coalesce(started_at, :now), "
+                        "completed_at = :now "
+                        "where id = :sid and user_id = :u "
+                        "and status in ('scheduled', 'in_progress')"
+                    ),
+                    {"sid": body.session_id, "u": cfg.default_user_id, "now": now},
+                )
+            else:
+                conn.execute(
+                    text(
+                        "update study_sessions "
+                        "set status = 'in_progress', started_at = coalesce(started_at, :now) "
                         "where id = :sid and user_id = :u and status = 'scheduled'"
                     ),
-                    {"sid": sess.id, "u": cfg.default_user_id, "now": _now(request)},
+                    {"sid": body.session_id, "u": cfg.default_user_id, "now": now},
                 )
     ATTEMPTS.labels("pass" if body.grade >= 3 else "fail").inc()
     return AttemptOut(attempt_id=attempt_id, duplicate=False)

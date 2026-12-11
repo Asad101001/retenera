@@ -673,6 +673,33 @@ def pending_approvals(request: Request) -> list[dict[str, Any]]:
     return out
 
 
+_SESSION_SELECT = (
+    "select s.id, s.concept_id, c.name as concept_name, s.due_questions, "
+    "s.estimated_minutes, s.scheduled_for, s.status, s.started_at, s.completed_at, "
+    "s.cancelled_at, "
+    "coalesce((select count(*) from study_session_items si where si.session_id = s.id), 0) "
+    "as total_items, "
+    "coalesce((select count(distinct a.question_id) from attempts a "
+    "join study_session_items si on si.session_id = s.id and si.question_id = a.question_id "
+    "where a.session_id = s.id and a.user_id = s.user_id), 0) as answered_items, "
+    "coalesce((select array_agg(si.question_id order by si.seq) "
+    "from study_session_items si where si.session_id = s.id), '{}') "
+    "as question_ids "
+    "from study_sessions s "
+    "join concepts c on c.id = s.concept_id and c.user_id = s.user_id "
+)
+
+
+def _format_session_row(row: Any) -> dict[str, Any]:
+    item = dict(row)
+    total = int(item.get("total_items") or 0)
+    answered = int(item.get("answered_items") or 0)
+    item["total_items"] = total
+    item["answered_items"] = answered
+    item["remaining_items"] = max(0, total - answered)
+    return item
+
+
 @router.get("/sessions")
 def list_sessions(request: Request) -> list[dict[str, Any]]:
     user_id = request.app.state.settings.default_user_id
@@ -680,21 +707,31 @@ def list_sessions(request: Request) -> list[dict[str, Any]]:
         rows = (
             conn.execute(
                 text(
-                    "select s.id, s.concept_id, c.name as concept_name, s.due_questions, "
-                    "s.estimated_minutes, s.scheduled_for, s.status, s.completed_at, "
-                    "coalesce((select array_agg(si.question_id order by si.seq) "
-                    "from study_session_items si where si.session_id = s.id), '{}') "
-                    "as question_ids "
-                    "from study_sessions s "
-                    "join concepts c on c.id = s.concept_id and c.user_id = s.user_id "
-                    "where s.user_id = :u order by s.scheduled_for desc limit 50"
+                    _SESSION_SELECT + "where s.user_id = :u order by s.scheduled_for desc limit 50"
                 ),
                 {"u": user_id},
             )
             .mappings()
             .all()
         )
-    return [dict(row) for row in rows]
+    return [_format_session_row(row) for row in rows]
+
+
+@router.get("/sessions/{session_id}")
+def get_session(session_id: UUID, request: Request) -> dict[str, Any]:
+    user_id = request.app.state.settings.default_user_id
+    with request.app.state.engine.connect() as conn:
+        row = (
+            conn.execute(
+                text(_SESSION_SELECT + "where s.id = :id and s.user_id = :u"),
+                {"id": session_id, "u": user_id},
+            )
+            .mappings()
+            .one_or_none()
+        )
+    if row is None:
+        raise HTTPException(404, "study session not found")
+    return _format_session_row(row)
 
 
 @router.post("/sessions/{session_id}/complete")
@@ -703,13 +740,15 @@ def complete_session(session_id: UUID, request: Request) -> dict[str, Any]:
     with request.app.state.engine.begin() as conn:
         row = conn.execute(
             text(
-                "update study_sessions set status = 'completed', completed_at = now() "
-                "where id = :id and user_id = :u and status = 'scheduled' returning id, status"
+                "update study_sessions set status = 'completed', "
+                "started_at = coalesce(started_at, now()), completed_at = now() "
+                "where id = :id and user_id = :u and status in ('scheduled', 'in_progress') "
+                "returning id, status"
             ),
             {"id": session_id, "u": user_id},
         ).one_or_none()
         if row is None:
-            raise HTTPException(404, "scheduled study session not found")
+            raise HTTPException(404, "active study session not found")
     return {"session_id": str(row.id), "status": row.status}
 
 
@@ -719,13 +758,51 @@ def cancel_session(session_id: UUID, request: Request) -> dict[str, Any]:
     with request.app.state.engine.begin() as conn:
         row = conn.execute(
             text(
-                "update study_sessions set status = 'cancelled' "
-                "where id = :id and user_id = :u and status = 'scheduled' returning id, status"
+                "update study_sessions set status = 'cancelled', cancelled_at = now() "
+                "where id = :id and user_id = :u "
+                "and status in ('scheduled', 'in_progress', 'abandoned') "
+                "returning id, status"
             ),
             {"id": session_id, "u": user_id},
         ).one_or_none()
         if row is None:
-            raise HTTPException(404, "scheduled study session not found")
+            raise HTTPException(404, "cancellable study session not found")
+    return {"session_id": str(row.id), "status": row.status}
+
+
+@router.post("/sessions/{session_id}/abandon")
+def abandon_session(session_id: UUID, request: Request) -> dict[str, Any]:
+    user_id = request.app.state.settings.default_user_id
+    with request.app.state.engine.begin() as conn:
+        row = conn.execute(
+            text(
+                "update study_sessions set status = 'abandoned' "
+                "where id = :id and user_id = :u and status in ('scheduled', 'in_progress') "
+                "returning id, status"
+            ),
+            {"id": session_id, "u": user_id},
+        ).one_or_none()
+        if row is None:
+            raise HTTPException(404, "active study session not found")
+    return {"session_id": str(row.id), "status": row.status}
+
+
+@router.post("/sessions/{session_id}/resume")
+def resume_session(session_id: UUID, request: Request) -> dict[str, Any]:
+    user_id = request.app.state.settings.default_user_id
+    with request.app.state.engine.begin() as conn:
+        row = conn.execute(
+            text(
+                "update study_sessions set status = 'in_progress', "
+                "started_at = coalesce(started_at, now()) "
+                "where id = :id and user_id = :u "
+                "and status in ('scheduled', 'in_progress', 'abandoned') "
+                "returning id, status"
+            ),
+            {"id": session_id, "u": user_id},
+        ).one_or_none()
+        if row is None:
+            raise HTTPException(404, "resumable study session not found")
     return {"session_id": str(row.id), "status": row.status}
 
 

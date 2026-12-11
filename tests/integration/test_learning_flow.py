@@ -422,3 +422,86 @@ def test_session_due_and_null_session_attempt_queries_succeed(
     # Submitting an attempt with session_id=None must not fail with Postgres datatype mismatch
     resp = _answer(client, q1, 4, session_id=None)
     assert resp.status_code == 202
+
+
+def test_session_lifecycle_isolates_ordinary_reviews_and_supports_resume_and_completion(
+    client: TestClient, engine: Engine
+) -> None:
+    q1, q2 = _seed(engine, 1, 2)
+    with engine.begin() as conn:
+        cid = conn.execute(
+            text("select concept_id from questions where id = :q"), {"q": q1}
+        ).scalar_one()
+        sid = conn.execute(
+            text(
+                "insert into study_sessions "
+                "(user_id, concept_id, due_questions, scheduled_for, status) "
+                "values (:u, :c, 2, now(), 'scheduled') returning id"
+            ),
+            {"u": USER, "c": cid},
+        ).scalar_one()
+        conn.execute(
+            text(
+                "insert into study_session_items (session_id, question_id, seq) "
+                "values (:s, :q1, 1), (:s, :q2, 2)"
+            ),
+            {"s": sid, "q1": q1, "q2": q2},
+        )
+
+    # 1. Ordinary review (session_id=None) must NOT advance or complete the scheduled session
+    assert _answer(client, q1, 5).status_code == 202
+    assert _answer(client, q2, 5).status_code == 202
+    sess = client.get(f"/agent/sessions/{sid}").json()
+    assert sess["status"] == "scheduled"
+    assert sess["answered_items"] == 0
+    assert sess["remaining_items"] == 2
+    assert len(client.get("/due", params={"session_id": str(sid)}).json()) == 2
+
+    # 2. Answering q1 inside the session transitions to in_progress and tracks partial progress
+    assert _answer(client, q1, 4, session_id=str(sid)).status_code == 202
+    sess = client.get(f"/agent/sessions/{sid}").json()
+    assert sess["status"] == "in_progress"
+    assert sess["answered_items"] == 1
+    assert sess["remaining_items"] == 1
+    assert [
+        q["question_id"] for q in client.get("/due", params={"session_id": str(sid)}).json()
+    ] == [str(q2)]
+
+    # 3. Abandoning blocks /due until resumed, and resuming preserves partial progress
+    assert client.post(f"/agent/sessions/{sid}/abandon").json()["status"] == "abandoned"
+    assert client.get("/due", params={"session_id": str(sid)}).status_code == 409
+    assert client.post(f"/agent/sessions/{sid}/resume").json()["status"] == "in_progress"
+
+    # 4. Answering the final item completes the session and blocks further attempts on it
+    assert _answer(client, q2, 5, session_id=str(sid)).status_code == 202
+    sess = client.get(f"/agent/sessions/{sid}").json()
+    assert sess["status"] == "completed"
+    assert sess["answered_items"] == 2
+    assert sess["remaining_items"] == 0
+    assert _answer(client, q1, 5, session_id=str(sid)).status_code == 409
+
+
+def test_attempt_rejects_question_not_assigned_to_session(
+    client: TestClient, engine: Engine
+) -> None:
+    q1, q2 = _seed(engine, 1, 2)
+    with engine.begin() as conn:
+        cid = conn.execute(
+            text("select concept_id from questions where id = :q"), {"q": q1}
+        ).scalar_one()
+        sid = conn.execute(
+            text(
+                "insert into study_sessions "
+                "(user_id, concept_id, due_questions, scheduled_for, status) "
+                "values (:u, :c, 1, now(), 'scheduled') returning id"
+            ),
+            {"u": USER, "c": cid},
+        ).scalar_one()
+        conn.execute(
+            text(
+                "insert into study_session_items (session_id, question_id, seq) values (:s, :q1, 1)"
+            ),
+            {"s": sid, "q1": q1},
+        )
+
+    assert _answer(client, q2, 4, session_id=str(sid)).status_code == 409

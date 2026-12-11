@@ -106,9 +106,10 @@
             <h1 style="margin:0;font-size:1.85rem;font-weight:800;">Practice Quiz</h1>
             <p style="margin:0.2rem 0 0;color:var(--muted);font-size:0.86rem;">Test yourself first, then reveal the answer and rate how well you knew it.</p>
           </div>
-          <div style="display:flex;gap:0.5rem;">
+          <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
             <span class="pill pill-lime" id="badge-due">Due: —</span>
             <span class="pill pill-lav" id="badge-new">New: —</span>
+            <a id="pause-session-link" href="/" class="btn-obsidian" style="display:none;text-decoration:none;padding:0.42rem 0.9rem;font-size:0.78rem;">Save &amp; Exit Session</a>
           </div>
         </div>
 
@@ -146,11 +147,17 @@
 
     async function refreshStats() {
       try {
+        if (sessionId) {
+          document.getElementById('pause-session-link').style.display = 'inline-block';
+          const sess = await requestJson(`/agent/sessions/${encodeURIComponent(sessionId)}`);
+          document.getElementById('badge-due').textContent = `Session: ${sess.answered_items}/${sess.total_items}`;
+          document.getElementById('badge-new').textContent = `Topic: ${sess.concept_name}`;
+          return;
+        }
         const s = await requestJson('/summary');
         document.getElementById('badge-due').textContent = `Due: ${s.due}`;
         document.getElementById('badge-new').textContent = `New: ${s.new_available}`;
       } catch (error) {
-        // Statistics are useful, but must not prevent a learner from reviewing cards.
         document.getElementById('badge-due').textContent = 'Due: —';
         document.getElementById('badge-new').textContent = 'New: —';
         console.warn('Could not refresh review statistics:', error);

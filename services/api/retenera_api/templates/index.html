@@ -647,12 +647,13 @@
                 <span class="pill pill-lav">${esc(s.status)}</span>
                 <strong>${esc(s.concept_name)}</strong>
               </div>
-              <div style="display:flex;gap:0.4rem;">
-                <a href="/review?session_id=${encodeURIComponent(s.id)}" class="btn-obsidian" style="padding:0.32rem 0.8rem;font-size:0.78rem;">Practice</a>
-                ${s.status === 'scheduled' ? `<button class="btn-soft" style="padding:0.32rem 0.75rem;" onclick="completeSession('${esc(s.id)}')">Mark Done</button>` : ''}
+              <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+                ${['scheduled', 'in_progress', 'abandoned'].includes(s.status) ? `<button class="btn-obsidian" style="padding:0.32rem 0.8rem;font-size:0.78rem;" onclick="startOrResumeSession('${esc(s.id)}', '${esc(s.status)}')">${s.status === 'scheduled' ? 'Start' : 'Resume'}</button>` : ''}
+                ${['scheduled', 'in_progress'].includes(s.status) ? `<button class="btn-soft" style="padding:0.32rem 0.75rem;" onclick="completeSession('${esc(s.id)}')">Mark Done</button>` : ''}
+                ${['scheduled', 'in_progress', 'abandoned'].includes(s.status) ? `<button class="btn-soft" style="padding:0.32rem 0.75rem;" onclick="cancelSession('${esc(s.id)}')">Cancel</button>` : ''}
               </div>
             </div>
-            <div class="item-desc">${s.due_questions} due card(s) · ~${s.estimated_minutes} min</div>
+            <div class="item-desc">${s.answered_items ?? 0}/${s.total_items ?? s.due_questions} answered · ~${s.estimated_minutes} min</div>
           </div>
         `).join('');
       }
@@ -668,9 +669,19 @@
         `).join('');
       }
     }
+    async function startOrResumeSession(id, status) {
+      if (status === 'abandoned') {
+        await fetch(`/agent/sessions/${id}/resume`, { method: 'POST' });
+      }
+      window.location.href = `/review?session_id=${encodeURIComponent(id)}`;
+    }
     async function completeSession(id) {
       await fetch(`/agent/sessions/${id}/complete`, { method: 'POST' });
       showToast('Session marked complete!'); await refreshAll();
+    }
+    async function cancelSession(id) {
+      await fetch(`/agent/sessions/${id}/cancel`, { method: 'POST' });
+      showToast('Session cancelled.'); await refreshAll();
     }
     async function captureNote() {
       const title = document.getElementById('cap-title').value.trim();
