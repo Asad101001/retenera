@@ -778,7 +778,12 @@ def complete_session(session_id: UUID, request: Request) -> dict[str, Any]:
         row = conn.execute(
             text(
                 "update study_sessions set status = 'completed', "
-                "started_at = coalesce(started_at, :now), completed_at = :now "
+                "started_at = coalesce(started_at, :now), completed_at = :now, "
+                "completed_by_attempt_id = ("
+                "  select a.id from attempts a "
+                "  where a.session_id = :id and a.user_id = :u "
+                "  order by a.answered_at desc, a.id desc limit 1"
+                ") "
                 "where id = :id and user_id = :u "
                 "returning id, status"
             ),
