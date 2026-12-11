@@ -292,11 +292,11 @@ def submit_attempt(body: AttemptIn, request: Request) -> Any:
                     text(
                         "update study_sessions "
                         "set status = 'completed', started_at = coalesce(started_at, :now), "
-                        "completed_at = :now "
+                        "completed_at = :now, completed_by_attempt_id = :aid "
                         "where id = :sid and user_id = :u "
                         "and status in ('scheduled', 'in_progress')"
                     ),
-                    {"sid": body.session_id, "u": cfg.default_user_id, "now": now},
+                    {"sid": body.session_id, "u": cfg.default_user_id, "now": now, "aid": attempt_id},
                 )
             else:
                 conn.execute(
