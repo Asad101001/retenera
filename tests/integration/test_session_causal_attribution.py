@@ -389,9 +389,7 @@ def test_session_attribution_waits_for_the_actual_completing_attempt(
 
     with engine.connect() as conn:
         completion = conn.execute(
-            text(
-                "select status, completed_by_attempt_id from study_sessions where id = :sid"
-            ),
+            text("select status, completed_by_attempt_id from study_sessions where id = :sid"),
             {"sid": sid},
         ).one()
     assert completion.status == "completed"
