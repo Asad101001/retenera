@@ -737,36 +737,81 @@ def get_session(session_id: UUID, request: Request) -> dict[str, Any]:
 @router.post("/sessions/{session_id}/complete")
 def complete_session(session_id: UUID, request: Request) -> dict[str, Any]:
     user_id = request.app.state.settings.default_user_id
+    now = request.app.state.clock()
     with request.app.state.engine.begin() as conn:
-        row = conn.execute(
+        sess = conn.execute(
             text(
-                "update study_sessions set status = 'completed', "
-                "started_at = coalesce(started_at, now()), completed_at = now() "
-                "where id = :id and user_id = :u and status in ('scheduled', 'in_progress') "
-                "returning id, status"
+                "select id, status from study_sessions where id = :id and user_id = :u for update"
             ),
             {"id": session_id, "u": user_id},
         ).one_or_none()
-        if row is None:
-            raise HTTPException(404, "active study session not found")
+        if sess is None:
+            raise HTTPException(404, "study session not found")
+        if sess.status == "completed":
+            return {"session_id": str(sess.id), "status": "completed"}
+        if sess.status not in {"scheduled", "in_progress"}:
+            raise HTTPException(409, f"study session is already {sess.status}")
+
+        counts = conn.execute(
+            text(
+                "select "
+                "(select count(*) from study_session_items si where si.session_id = :sid) "
+                "as total_items, "
+                "(select count(distinct a.question_id) from attempts a "
+                " join study_session_items si "
+                " on si.session_id = a.session_id and si.question_id = a.question_id "
+                " where a.session_id = :sid and a.user_id = :u) as answered_items"
+            ),
+            {"sid": session_id, "u": user_id},
+        ).one()
+        total_items = int(counts.total_items or 0)
+        answered_items = int(counts.answered_items or 0)
+        if total_items == 0:
+            raise HTTPException(409, "cannot complete study session with no assigned items")
+        if answered_items < total_items:
+            raise HTTPException(
+                409,
+                f"cannot complete study session: {total_items - answered_items} of "
+                f"{total_items} item(s) unanswered",
+            )
+
+        row = conn.execute(
+            text(
+                "update study_sessions set status = 'completed', "
+                "started_at = coalesce(started_at, :now), completed_at = :now "
+                "where id = :id and user_id = :u "
+                "returning id, status"
+            ),
+            {"id": session_id, "u": user_id, "now": now},
+        ).one()
     return {"session_id": str(row.id), "status": row.status}
 
 
 @router.post("/sessions/{session_id}/cancel")
 def cancel_session(session_id: UUID, request: Request) -> dict[str, Any]:
     user_id = request.app.state.settings.default_user_id
+    now = request.app.state.clock()
     with request.app.state.engine.begin() as conn:
         row = conn.execute(
             text(
-                "update study_sessions set status = 'cancelled', cancelled_at = now() "
+                "update study_sessions set status = 'cancelled', cancelled_at = :now "
                 "where id = :id and user_id = :u "
                 "and status in ('scheduled', 'in_progress', 'abandoned') "
                 "returning id, status"
             ),
-            {"id": session_id, "u": user_id},
+            {"id": session_id, "u": user_id, "now": now},
         ).one_or_none()
         if row is None:
             raise HTTPException(404, "cancellable study session not found")
+        conn.execute(
+            text(
+                "update intervention_outcomes "
+                "set mastery_after = mastery_before, delta_mastery = 0.0, "
+                "measured_at = :now, attribution_type = 'session_cancelled' "
+                "where user_id = :u and session_id = :sid and measured_at is null"
+            ),
+            {"now": now, "u": user_id, "sid": session_id},
+        )
     return {"session_id": str(row.id), "status": row.status}
 
 
@@ -804,6 +849,30 @@ def resume_session(session_id: UUID, request: Request) -> dict[str, Any]:
         if row is None:
             raise HTTPException(404, "resumable study session not found")
     return {"session_id": str(row.id), "status": row.status}
+
+
+@router.get("/outcomes")
+def list_outcomes(request: Request, limit: int = 50) -> list[dict[str, Any]]:
+    user_id = request.app.state.settings.default_user_id
+    with request.app.state.engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text(
+                    "select io.id, io.action_id, io.strategy, io.concept_id, "
+                    "c.name as concept_name, io.session_id, io.question_id, "
+                    "io.attributed_attempt_id, io.attribution_type, "
+                    "io.mastery_before, io.mastery_after, io.delta_mastery, "
+                    "io.created_at, io.measured_at "
+                    "from intervention_outcomes io "
+                    "left join concepts c on c.id = io.concept_id "
+                    "where io.user_id = :u order by io.created_at desc limit :lim"
+                ),
+                {"u": user_id, "lim": max(1, min(limit, 100))},
+            )
+            .mappings()
+            .all()
+        )
+    return [dict(row) for row in rows]
 
 
 @router.get("/material-requests")
