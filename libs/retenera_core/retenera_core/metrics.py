@@ -15,6 +15,19 @@ OUTBOX_PUBLISHED = Counter(
     "retenera_outbox_published_total", "Outbox rows published to streams", ["event_type"]
 )
 OUTBOX_UNSENT = Gauge("retenera_outbox_unsent", "Outbox rows waiting to be published")
+WEBHOOK_DELIVERIES = Counter(
+    "retenera_webhook_deliveries_total",
+    "Outbound webhook delivery attempts",
+    ["destination", "outcome"],
+)
+WEBHOOK_DELIVERIES_PENDING = Gauge(
+    "retenera_webhook_deliveries_pending",
+    "Outbound webhook deliveries awaiting dispatch or retry",
+)
+WEBHOOK_DELIVERIES_FAILED = Gauge(
+    "retenera_webhook_deliveries_failed",
+    "Outbound webhook deliveries in terminal failed state",
+)
 STREAM_PENDING = Gauge(
     "retenera_stream_pending", "Delivered but unacknowledged messages", ["stream", "group"]
 )

@@ -24,6 +24,9 @@ def main() -> None:
         doc_ready_webhook_url=cfg.n8n_doc_ready_webhook_url,
         hmac_secret=cfg.n8n_hmac_secret,
         webhook_timeout_seconds=cfg.n8n_webhook_timeout_seconds,
+        max_webhook_attempts=cfg.n8n_webhook_max_attempts,
+        webhook_base_backoff_seconds=cfg.n8n_webhook_base_backoff_seconds,
+        webhook_max_backoff_seconds=cfg.n8n_webhook_max_backoff_seconds,
     )
     get_logger("retenera.relay").info("relay_started")
     relay.run_forever(stop, cfg.relay_poll_seconds)

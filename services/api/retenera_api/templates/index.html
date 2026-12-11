@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Retenera — Your Study Workspace</title>
+  <title>Retenera â€” Your Study Workspace</title>
   <script src="https://unpkg.com/htmx.org@2.0.4"></script>
   <style>
     :root {
@@ -220,17 +220,17 @@
         <a href="/" class="brand"><span class="brand-mark">R</span><span>retenera</span></a>
         <nav class="nav-list">
           <button type="button" class="nav-btn active" data-tab="home" onclick="switchTab('home', this)">
-            <span class="nav-left"><span>⊞</span> Home</span>
+            <span class="nav-left"><span>âŠž</span> Home</span>
             <span class="badge-pill" id="nav-due-badge">0</span>
           </button>
           <a href="/review" class="nav-btn">
-            <span class="nav-left"><span>⚡</span> Practice Quiz</span>
+            <span class="nav-left"><span>âš¡</span> Practice Quiz</span>
           </a>
           <button type="button" class="nav-btn" data-tab="library" onclick="switchTab('library', this)">
-            <span class="nav-left"><span>📚</span> Notes &amp; PDFs</span>
+            <span class="nav-left"><span>ðŸ“š</span> Notes &amp; PDFs</span>
           </button>
           <button type="button" class="nav-btn" data-tab="suggestions" onclick="switchTab('suggestions', this)">
-            <span class="nav-left"><span>✨</span> Suggestions</span>
+            <span class="nav-left"><span>âœ¨</span> Suggestions</span>
             <span class="badge-pill" id="nav-sug-badge">0</span>
           </button>
         </nav>
@@ -238,7 +238,7 @@
       <div class="sidebar-promo">
         <h4>Ready to Study?</h4>
         <p>Practice your due flashcards with instant explanations from your notes.</p>
-        <a href="/review" class="btn-obsidian">Start Practice →</a>
+        <a href="/review" class="btn-obsidian">Start Practice â†’</a>
       </div>
     </aside>
 
@@ -252,13 +252,14 @@
           </div>
         </div>
         <div class="search-pill">
-          <span>🔍</span>
+          <span>ðŸ”</span>
           <input type="text" id="rag-query" placeholder="Ask a question about your notes..."
                  onkeydown="if(event.key==='Enter') askKnowledge()" />
           <button type="button" class="btn-lime" style="padding:0.35rem 0.85rem;" onclick="askKnowledge()">Ask</button>
         </div>
       </div>
 
+      <div id="webhook-alerts" style="display:none;margin-bottom:1.1rem;"></div>
       <div id="rag-output" style="display:none;margin-bottom:1.1rem;"></div>
 
       <!-- TAB 1: HOME -->
@@ -268,14 +269,14 @@
             <h1>Study Overview</h1>
             <p>See what is due today, track how well you remember your topics, and build a quick study plan.</p>
           </div>
-          <a href="/review" class="btn-obsidian">Practice Due Cards (<span id="hero-due">0</span>) →</a>
+          <a href="/review" class="btn-obsidian">Practice Due Cards (<span id="hero-due">0</span>) â†’</a>
         </div>
 
         <section class="bento-3">
           <div class="card">
             <div>
               <div class="card-head">
-                <span class="card-title">⚡ Today's Practice</span>
+                <span class="card-title">âš¡ Today's Practice</span>
                 <span class="pill pill-lime" id="st-today">0 reviewed today</span>
               </div>
               <div class="big-num"><span id="st-due">0</span><span class="unit">cards due now</span></div>
@@ -304,7 +305,7 @@
           <div class="stack">
             <div class="card">
               <div class="card-head">
-                <span class="card-title">♡ Memory Strength</span>
+                <span class="card-title">â™¡ Memory Strength</span>
                 <span class="pill pill-lav">Spaced Repetition</span>
               </div>
               <div style="display:flex;align-items:flex-end;justify-content:space-between;">
@@ -316,7 +317,7 @@
             </div>
             <div class="card">
               <div class="card-head">
-                <span class="card-title">✦ Unseen Flashcards</span>
+                <span class="card-title">âœ¦ Unseen Flashcards</span>
                 <span class="pill pill-lime">Ready</span>
               </div>
               <div style="display:flex;align-items:flex-end;justify-content:space-between;">
@@ -339,7 +340,7 @@
             </div>
             <div class="card dark">
               <div class="card-head">
-                <span class="card-title">🧭 Build a Study Plan</span>
+                <span class="card-title">ðŸ§­ Build a Study Plan</span>
                 <span class="pill pill-lime" id="budget-badge">20 min</span>
               </div>
               <div class="form-row">
@@ -358,17 +359,17 @@
         <section class="bento-2">
           <div class="card">
             <div class="card-head">
-              <span class="card-title">📅 Planned Study Sessions</span>
-              <a href="/review" class="btn-soft" style="text-decoration:none;">Practice Now →</a>
+              <span class="card-title">ðŸ“… Planned Study Sessions</span>
+              <a href="/review" class="btn-soft" style="text-decoration:none;">Practice Now â†’</a>
             </div>
             <div id="sessions-list" class="empty-state">No planned sessions yet. Use "Build a Study Plan" above!</div>
           </div>
           <div class="card">
             <div class="card-head">
-              <span class="card-title">🏷️ Your Study Topics</span>
-              <button type="button" class="btn-soft" onclick="switchTab('library', document.querySelector('[data-tab=library]'))">Add Notes →</button>
+              <span class="card-title">ðŸ·ï¸ Your Study Topics</span>
+              <button type="button" class="btn-soft" onclick="switchTab('library', document.querySelector('[data-tab=library]'))">Add Notes â†’</button>
             </div>
-            <div id="home-topics" class="topic-cloud"><div class="muted">Loading your topics…</div></div>
+            <div id="home-topics" class="topic-cloud"><div class="muted">Loading your topicsâ€¦</div></div>
           </div>
         </section>
       </div>
@@ -378,13 +379,13 @@
         <div class="hero">
           <div>
             <h1>Notes &amp; PDFs</h1>
-            <p>Upload lecture slides or paste notes—Retenera automatically extracts key topics and creates flashcards.</p>
+            <p>Upload lecture slides or paste notesâ€”Retenera automatically extracts key topics and creates flashcards.</p>
           </div>
         </div>
         <section class="bento-2" style="margin-top:0;">
           <div class="card">
             <div class="card-head">
-              <span class="card-title">↑ Add New Material</span>
+              <span class="card-title">â†‘ Add New Material</span>
               <span class="pill pill-lav">Auto-Flashcards</span>
             </div>
             <form action="/documents" method="post" enctype="multipart/form-data"
@@ -403,21 +404,21 @@
           </div>
           <div class="card">
             <div class="card-head">
-              <span class="card-title">🏷️ Extracted Study Topics</span>
+              <span class="card-title">ðŸ·ï¸ Extracted Study Topics</span>
               <input type="text" id="concept-filter" placeholder="Search topics..." style="max-width:185px;padding:0.4rem 0.75rem;"
                      oninput="renderConcepts()" />
             </div>
-            <div id="concept-cloud" class="topic-cloud"><div class="muted">Loading topics…</div></div>
+            <div id="concept-cloud" class="topic-cloud"><div class="muted">Loading topicsâ€¦</div></div>
             <div class="muted" style="margin-top:0.65rem;font-size:0.78rem;">Click any topic to plan a study session around it.</div>
           </div>
         </section>
         <div class="card" style="margin-top:1.1rem;">
           <div class="card-head">
-            <span class="card-title">📄 Uploaded Files &amp; Notes</span>
+            <span class="card-title">ðŸ“„ Uploaded Files &amp; Notes</span>
             <span class="muted" style="font-size:0.78rem;">Updates automatically</span>
           </div>
           <div id="doc-list" hx-get="/ui/documents" hx-trigger="load, refresh, every 5s">
-            <div class="empty-state">Loading documents…</div>
+            <div class="empty-state">Loading documentsâ€¦</div>
           </div>
         </div>
       </div>
@@ -429,15 +430,15 @@
             <h1>Smart Study Suggestions</h1>
             <p>When Retenera spots a weak topic or a topic missing flashcards, it asks your permission before creating new material.</p>
           </div>
-          <button type="button" class="btn-soft" onclick="refreshAll()">↻ Refresh</button>
+          <button type="button" class="btn-soft" onclick="refreshAll()">â†» Refresh</button>
         </div>
         <section class="bento-2" style="margin-top:0;">
           <div class="card">
-            <div class="card-head"><span class="card-title">✨ Waiting for Your Approval</span></div>
-            <div id="approvals-list" class="empty-state">You're all caught up—no pending suggestions!</div>
+            <div class="card-head"><span class="card-title">âœ¨ Waiting for Your Approval</span></div>
+            <div id="approvals-list" class="empty-state">You're all caught upâ€”no pending suggestions!</div>
           </div>
           <div class="card">
-            <div class="card-head"><span class="card-title">📌 Missing Study Material</span></div>
+            <div class="card-head"><span class="card-title">ðŸ“Œ Missing Study Material</span></div>
             <div id="gaps-list" class="empty-state">No missing topics detected.</div>
           </div>
         </section>
@@ -550,7 +551,7 @@
       const available_minutes = parseInt(document.getElementById('plan-minutes').value || '20', 10);
       const request = document.getElementById('plan-request').value.trim();
       const out = document.getElementById('plan-output');
-      out.className = 'empty-state'; out.textContent = 'Building your study plan…';
+      out.className = 'empty-state'; out.textContent = 'Building your study planâ€¦';
       const resp = await fetch('/agent/runs', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -581,7 +582,7 @@
       const out = document.getElementById('rag-output');
       if (!q) return;
       out.style.display = 'block';
-      out.innerHTML = `<div class="card"><div class="muted">Searching your notes and PDFs…</div></div>`;
+      out.innerHTML = `<div class="card"><div class="muted">Searching your notes and PDFsâ€¦</div></div>`;
       try {
         const resp = await fetch('/query', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -593,7 +594,7 @@
           <div class="card" style="border:2px solid var(--lavender);">
             <div class="card-head">
               <span class="card-title">Answer for "${esc(q)}"</span>
-              <button type="button" class="btn-soft" onclick="document.getElementById('rag-output').style.display='none'">✕ Close</button>
+              <button type="button" class="btn-soft" onclick="document.getElementById('rag-output').style.display='none'">âœ• Close</button>
             </div>
             <div style="font-size:0.92rem;line-height:1.6;">${esc(data.answer || 'No matching information found in your notes.')}</div>
             ${cites.length ? `<div style="margin-top:0.75rem;display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;">
@@ -607,14 +608,14 @@
     async function loadApprovals() {
       const box = document.getElementById('approvals-list');
       const items = await fetch('/agent/approvals').then(r => r.json());
-      if (!items.length) { box.className = 'empty-state'; box.textContent = "You're all caught up—no pending suggestions!"; return; }
+      if (!items.length) { box.className = 'empty-state'; box.textContent = "You're all caught upâ€”no pending suggestions!"; return; }
       box.className = '';
       box.innerHTML = items.map(a => `
         <div class="item-card">
           <div class="item-top">
             <strong>${esc(humanActionTitle(a.action_type))}</strong>
             <div style="display:flex;gap:0.4rem;">
-              <button class="btn-lime" style="padding:0.35rem 0.85rem;" onclick="decideAction('${esc(a.id)}', 'approve')">✓ Accept</button>
+              <button class="btn-lime" style="padding:0.35rem 0.85rem;" onclick="decideAction('${esc(a.id)}', 'approve')">âœ“ Accept</button>
               <button class="btn-soft" style="padding:0.35rem 0.8rem;" onclick="decideAction('${esc(a.id)}', 'reject')">Dismiss</button>
             </div>
           </div>
@@ -653,7 +654,7 @@
                 ${['scheduled', 'in_progress', 'abandoned'].includes(s.status) ? `<button class="btn-soft" style="padding:0.32rem 0.75rem;" onclick="cancelSession('${esc(s.id)}')">Cancel</button>` : ''}
               </div>
             </div>
-            <div class="item-desc">${s.answered_items ?? 0}/${s.total_items ?? s.due_questions} answered · ~${s.estimated_minutes} min</div>
+            <div class="item-desc">${s.answered_items ?? 0}/${s.total_items ?? s.due_questions} answered Â· ~${s.estimated_minutes} min</div>
           </div>
         `).join('');
       }
@@ -688,7 +689,7 @@
       const content = document.getElementById('cap-content').value.trim();
       const st = document.getElementById('cap-status');
       if (!title || content.length < 10) { st.textContent = 'Please enter a title and at least a sentence of notes.'; return; }
-      st.textContent = 'Saving…';
+      st.textContent = 'Savingâ€¦';
       const resp = await fetch('/edge/capture', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, content })
@@ -698,8 +699,43 @@
         htmx.trigger('#doc-list', 'refresh'); showToast('Note saved! Generating topics & flashcards...');
       } else { st.textContent = 'Could not save note.'; }
     }
+    async function loadWebhookAlerts() {
+      const box = document.getElementById('webhook-alerts');
+      if (!box) return;
+      try {
+        const failed = await fetch('/edge/webhook-deliveries?status=failed&limit=5').then(r => r.json());
+        if (!Array.isArray(failed) || !failed.length) {
+          box.style.display = 'none';
+          box.innerHTML = '';
+          return;
+        }
+        box.style.display = 'block';
+        box.innerHTML = `
+          <div class="card" style="border:2px solid #ef4444;background:#fff8f8;">
+            <div class="card-head">
+              <span class="card-title">Webhook Delivery Attention Needed (${failed.length} failed)</span>
+            </div>
+            ${failed.map(d => `
+              <div class="item-card" style="margin-bottom:0.4rem;">
+                <div class="item-top">
+                  <strong>${esc(d.destination)}</strong>
+                  <button type="button" class="btn-obsidian" style="padding:0.32rem 0.8rem;"
+                          onclick="retryWebhookDelivery('${esc(d.id)}')">Retry Delivery</button>
+                </div>
+                <div class="item-desc">${esc(d.last_error || 'Delivery exhausted max attempts.')}</div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      } catch (e) { console.error(e); }
+    }
+    async function retryWebhookDelivery(id) {
+      await fetch(`/edge/webhook-deliveries/${encodeURIComponent(id)}/retry`, { method: 'POST' });
+      showToast('Webhook delivery queued for retry.');
+      await refreshAll();
+    }
     async function refreshAll() {
-      await Promise.all([loadStats(), loadConcepts(), loadApprovals(), loadSessionsAndGaps()]);
+      await Promise.all([loadStats(), loadConcepts(), loadApprovals(), loadSessionsAndGaps(), loadWebhookAlerts()]);
     }
     refreshAll(); setInterval(refreshAll, 15000);
   </script>

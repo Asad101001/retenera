@@ -2,6 +2,7 @@ import contextlib
 import threading
 from uuid import uuid4
 
+import pytest
 import redis as redis_lib
 from sqlalchemy import Engine, text
 
@@ -64,3 +65,106 @@ def test_events_stay_in_outbox_while_redis_is_down(clean: None, engine: Engine) 
     with engine.connect() as conn:
         unsent = conn.execute(text("select count(*) from outbox where sent_at is null")).scalar()
     assert unsent == 2
+
+
+def test_webhook_delivery_persists_retries_with_backoff_and_recovers(
+    clean: None,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    monkeypatch: "pytest.MonkeyPatch",
+) -> None:
+    import httpx
+    from fastapi.testclient import TestClient
+
+    from retenera_api.main import create_app
+    from retenera_core.blobstore import FilesystemBlobStore
+    from retenera_core.events import DocumentExtracted
+
+    with engine.begin() as conn:
+        event = make_event(
+            DocumentExtracted(
+                document_id=uuid4(),
+                page_count=2,
+                char_count=120,
+                text_key="text/doc.txt",
+            ),
+            user_id=uuid4(),
+        )
+        enqueue(conn, event)
+
+    state = {"n8n_up": False, "calls": 0}
+
+    def _fake_post(url: str, *, content: bytes, headers: dict, timeout: float):
+        state["calls"] += 1
+        if not state["n8n_up"]:
+            raise httpx.ConnectError("n8n down")
+
+        class _Resp:
+            status_code = 200
+
+            def raise_for_status(self) -> None:
+                return None
+
+        return _Resp()
+
+    monkeypatch.setattr(httpx, "post", _fake_post)
+
+    relay = Relay(
+        engine,
+        redis_client,
+        doc_ready_webhook_url="http://n8n:5678/webhook/doc-ready",
+        hmac_secret="secret-key",
+        max_webhook_attempts=2,
+        webhook_base_backoff_seconds=60.0,
+    )
+
+    # First pass: Redis succeeds, webhook fails -> durable row stays pending with attempt_count=1
+    assert relay.publish_batch() == 1
+    assert state["calls"] == 1
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "select id, status, attempt_count, last_error, delivered_at from webhook_deliveries"
+            )
+        ).one()
+        assert row.status == "pending"
+        assert row.attempt_count == 1
+        assert "n8n down" in str(row.last_error)
+        assert row.delivered_at is None
+
+    # Immediate retry before backoff window elapses does not re-fire
+    assert relay.deliver_pending_webhooks() == 0
+    assert state["calls"] == 1
+
+    # Second failure exhausts max_attempts=2 -> transitions to terminal 'failed'
+    with engine.begin() as conn:
+        conn.execute(text("update webhook_deliveries set next_attempt_at = now()"))
+    assert relay.deliver_pending_webhooks() == 1
+    assert state["calls"] == 2
+    with engine.connect() as conn:
+        row = conn.execute(text("select id, status, attempt_count from webhook_deliveries")).one()
+        assert row.status == "failed"
+        assert row.attempt_count == 2
+
+    # Operator retries via API and n8n recovers -> transitions to 'delivered'
+    store = FilesystemBlobStore(engine.url.database or "./data/blobs")
+    app = create_app(engine=engine, redis_client=redis_client, blobstore=store)
+    with TestClient(app) as client:
+        ready = client.get("/ready").json()
+        assert ready["webhook_deliveries"] == "degraded:failed=1"
+        failed_list = client.get("/edge/webhook-deliveries", params={"status": "failed"}).json()
+        assert len(failed_list) == 1
+        retry_resp = client.post(f"/edge/webhook-deliveries/{row.id}/retry")
+        assert retry_resp.status_code == 200
+        assert retry_resp.json()["status"] == "pending"
+
+    state["n8n_up"] = True
+    assert relay.deliver_pending_webhooks() == 1
+    assert state["calls"] == 3
+    with engine.connect() as conn:
+        final_row = conn.execute(
+            text("select status, delivered_at, last_error from webhook_deliveries")
+        ).one()
+        assert final_row.status == "delivered"
+        assert final_row.delivered_at is not None
+        assert final_row.last_error is None

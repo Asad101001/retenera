@@ -5,7 +5,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from retenera_core.outbox import OutboxRow
+from retenera_core.outbox import OutboxRow, WebhookDeliveryRow
 from retenera_relay import relay as relay_mod
 from retenera_relay.relay import Relay, sign_webhook_payload
 
@@ -20,14 +20,45 @@ class _FakeEngine:
         yield MagicMock()
 
 
-def test_relay_marks_sent_and_publishes_even_when_webhook_fails(
+def test_relay_enqueues_durable_delivery_and_publishes_even_when_webhook_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     row = OutboxRow(uuid4(), "events.document", "document.extracted", '{"payload":{}}')
-    marked: list[list] = []
+    delivery = WebhookDeliveryRow(
+        id=uuid4(),
+        event_id=row.id,
+        destination="n8n:doc_ready",
+        url="http://n8n:5678/webhook/doc-ready",
+        body=row.body,
+        idempotency_key=f"{row.id}:n8n:doc_ready",
+        attempt_count=0,
+        max_attempts=5,
+    )
+    marked_sent: list[list] = []
+    enqueued_deliveries: list[dict] = []
+    failed_deliveries: list[dict] = []
+    claimed_once = {"done": False}
 
     monkeypatch.setattr(relay_mod, "claim_unsent", lambda conn, batch: [row])
-    monkeypatch.setattr(relay_mod, "mark_sent", lambda conn, ids: marked.append(ids))
+    monkeypatch.setattr(relay_mod, "mark_sent", lambda conn, ids: marked_sent.append(ids))
+    monkeypatch.setattr(
+        relay_mod,
+        "enqueue_webhook_delivery",
+        lambda conn, **kwargs: enqueued_deliveries.append(kwargs),
+    )
+
+    def _claim_due(conn, limit, *, lease_seconds=30.0):
+        if claimed_once["done"]:
+            return []
+        claimed_once["done"] = True
+        return [delivery]
+
+    monkeypatch.setattr(relay_mod, "claim_due_webhook_deliveries", _claim_due)
+    monkeypatch.setattr(
+        relay_mod,
+        "mark_webhook_failed",
+        lambda conn, did, **kwargs: failed_deliveries.append({"id": did, **kwargs}) or "pending",
+    )
 
     def _fail_post(*args, **kwargs):
         raise httpx.ConnectError("n8n unreachable")
@@ -45,18 +76,48 @@ def test_relay_marks_sent_and_publishes_even_when_webhook_fails(
     published = r.publish_batch()
 
     assert published == 1
-    assert marked == [[row.id]]
+    assert marked_sent == [[row.id]]
+    assert len(enqueued_deliveries) == 1
+    assert enqueued_deliveries[0]["event_id"] == row.id
+    assert len(failed_deliveries) == 1
+    assert failed_deliveries[0]["id"] == delivery.id
     redis_mock.pipeline.return_value.execute.assert_called_once()
 
 
-def test_relay_signs_and_marks_sent_after_webhook_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_relay_signs_and_marks_webhook_delivered_after_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     body = '{"payload":{"document_id":"d1"}}'
     row = OutboxRow(uuid4(), "events.document", "document.extracted", body)
-    marked: list[list] = []
+    delivery = WebhookDeliveryRow(
+        id=uuid4(),
+        event_id=row.id,
+        destination="n8n:doc_ready",
+        url="http://n8n:5678/webhook/doc-ready",
+        body=body,
+        idempotency_key=f"{row.id}:n8n:doc_ready",
+        attempt_count=0,
+        max_attempts=5,
+    )
+    marked_sent: list[list] = []
+    delivered_ids: list = []
     captured: dict = {}
+    claimed_once = {"done": False}
 
     monkeypatch.setattr(relay_mod, "claim_unsent", lambda conn, batch: [row])
-    monkeypatch.setattr(relay_mod, "mark_sent", lambda conn, ids: marked.append(ids))
+    monkeypatch.setattr(relay_mod, "mark_sent", lambda conn, ids: marked_sent.append(ids))
+    monkeypatch.setattr(relay_mod, "enqueue_webhook_delivery", lambda conn, **kwargs: None)
+
+    def _claim_due(conn, limit, *, lease_seconds=30.0):
+        if claimed_once["done"]:
+            return []
+        claimed_once["done"] = True
+        return [delivery]
+
+    monkeypatch.setattr(relay_mod, "claim_due_webhook_deliveries", _claim_due)
+    monkeypatch.setattr(
+        relay_mod, "mark_webhook_delivered", lambda conn, did: delivered_ids.append(did)
+    )
 
     class _OkResponse:
         status_code = 200
@@ -81,7 +142,9 @@ def test_relay_signs_and_marks_sent_after_webhook_succeeds(monkeypatch: pytest.M
     )
 
     assert r.publish_batch() == 1
-    assert marked == [[row.id]]
+    assert marked_sent == [[row.id]]
+    assert delivered_ids == [delivery.id]
+    assert captured["headers"]["x-idempotency-key"] == delivery.idempotency_key
     ts = captured["headers"]["x-retenera-timestamp"]
     assert captured["headers"]["x-retenera-signature"] == sign_webhook_payload(
         "test-secret", ts, body

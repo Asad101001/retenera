@@ -14,7 +14,7 @@ class _HealthyConn:
     def __exit__(self, *args):
         return False
 
-    def execute(self, stmt):
+    def execute(self, stmt, params=None):
         res = MagicMock()
         res.scalar_one.return_value = 0
         return res
@@ -43,7 +43,9 @@ def test_ready_returns_200_when_minio_bucket_exists() -> None:
     with TestClient(_make_app(minio_mock)) as client:
         resp = client.get("/ready")
         assert resp.status_code == 200
-        assert resp.json()["blobstore"] == "ok"
+        body = resp.json()
+        assert body["blobstore"] == "ok"
+        assert body["webhook_deliveries"] == "ok"
         assert minio_mock.bucket_exists.call_count >= 1
 
 
