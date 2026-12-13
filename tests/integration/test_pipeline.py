@@ -353,7 +353,7 @@ def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
 
     event = make_event(DocumentEmbedded(document_id=document_id, chunk_count=1), user_id=user_id)
     raw = event.model_dump_json()
-    redis_client.xadd("events.document", {"event": raw})
+    redis_client.xadd("events.analysis-test", {"event": raw})
     generated: list[int] = []
 
     class _Gateway:
@@ -412,7 +412,7 @@ def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
     assert processed == 1
     assert knowledge_events == 1
 
-    redis_client.xadd("events.document", {"event": raw})
+    redis_client.xadd("events.analysis-test", {"event": raw})
     assert consumer.run_once(block=False) == 1
     assert len(generated) == 1, "duplicate event must not repeat LLM inference"
     assert consumer.pending_count() == 0
