@@ -332,12 +332,19 @@ def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
         conn.execute(
             text(
                 "insert into documents "
-                "(id, user_id, filename, content_type, content_hash, object_key, size_bytes, status) "
-                "values (:id, :user_id, 'analysis.pdf', 'application/pdf', :hash, :key, 10, 'EMBEDDED')"
+                "(id, user_id, filename, content_type, content_hash, object_key, "
+                "size_bytes, status) "
+                "values (:id, :user_id, 'analysis.pdf', 'application/pdf', "
+                ":hash, :key, 10, 'EMBEDDED')"
             ),
-            {"id": document_id, "user_id": user_id, "hash": str(document_id), "key": f"raw/{document_id}"},
+            {
+                "id": document_id,
+                "user_id": user_id,
+                "hash": str(document_id),
+                "key": f"raw/{document_id}",
+            },
         )
-        chunk_id = conn.execute(
+        conn.execute(
             text(
                 "insert into chunks (document_id, seq, text) values (:doc, 0, :body) returning id"
             ),
