@@ -6,7 +6,7 @@ import redis as redis_lib
 from sqlalchemy import Connection, Engine, text
 
 import retenera_ingest.handler as ingest_handler
-from retenera_core.dlq import replay_dlq
+from retenera_core.dlq import replay_dlq, send_to_dlq
 from retenera_core.events import DocumentChunked, Event, make_event
 from retenera_core.outbox import enqueue
 from retenera_core.streams import DeadLetter, StreamConsumer
@@ -199,3 +199,30 @@ def test_malformed_messages_are_dead_lettered_before_ack(
     entry = redis_client.xrange("dlq.events.document")[0][1]
     assert entry.get("dlq_source_id")
     assert entry.get("dlq_error", "").startswith("malformed")
+
+def test_dlq_write_is_idempotent_and_replay_clears_source_mapping(
+    clean: None, redis_client: "redis_lib.Redis[str]"
+) -> None:
+    message = {"event": '{"id":"event-1"}'}
+    send_to_dlq(
+        redis_client,
+        "events.document",
+        message,
+        "handler failed",
+        3,
+        source_message_id="1710000000000-0",
+    )
+    send_to_dlq(
+        redis_client,
+        "events.document",
+        message,
+        "handler failed again",
+        4,
+        source_message_id="1710000000000-0",
+    )
+
+    assert redis_client.xlen("dlq.events.document") == 1
+    assert redis_client.hlen("dlq.events.document:source_ids") == 1
+    assert replay_dlq(redis_client, "events.document") == 1
+    assert redis_client.xlen("events.document") == 1
+    assert redis_client.hlen("dlq.events.document:source_ids") == 0
