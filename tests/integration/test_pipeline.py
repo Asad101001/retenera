@@ -8,10 +8,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
+from retenera_analysis.handler import AnalysisHandler
 from retenera_api.main import create_app
 from retenera_core.blobstore import FilesystemBlobStore
 from retenera_core.config import Settings
-from retenera_core.streams import StreamConsumer
+from retenera_core.events import DocumentEmbedded, make_event
+from retenera_core.llm import LLMResponse
+from retenera_core.streams import PhasedHandler, StreamConsumer
 from retenera_ingest.handler import IngestHandler
 from retenera_relay.relay import Relay
 
@@ -310,3 +313,107 @@ def test_full_phase2_pipeline_uploaded_to_embedded(
     assert (
         _scalar(engine, "select count(*) from outbox where event_type = 'document.embedded'") == 1
     )
+
+
+def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
+    engine: Engine, redis_client: "redis_lib.Redis[str]"
+) -> None:
+    from uuid import UUID, uuid4
+
+    from retenera_analysis.extractor import canonical_concept_key
+
+    user_id = UUID("00000000-0000-0000-0000-000000000001")
+    document_id = uuid4()
+    chunk_text = (
+        "Selective Repeat retransmits only lost packets. Pipelining lets the sender transmit "
+        "many segments before an ACK. SNMP runs over UDP."
+    )
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into documents "
+                "(id, user_id, filename, content_type, content_hash, object_key, "
+                "size_bytes, status) "
+                "values (:id, :user_id, 'analysis.pdf', 'application/pdf', "
+                ":hash, :key, 10, 'EMBEDDED')"
+            ),
+            {
+                "id": document_id,
+                "user_id": user_id,
+                "hash": str(document_id),
+                "key": f"raw/{document_id}",
+            },
+        )
+        conn.execute(
+            text(
+                "insert into chunks (document_id, seq, text) values (:doc, 0, :body) returning id"
+            ),
+            {"doc": document_id, "body": chunk_text},
+        ).scalar_one()
+
+    event = make_event(DocumentEmbedded(document_id=document_id, chunk_count=1), user_id=user_id)
+    raw = event.model_dump_json()
+    redis_client.xadd("events.analysis-test", {"event": raw})
+    generated: list[int] = []
+
+    class _Gateway:
+        providers = [object()]
+
+        def generate(self, *args: Any, **kwargs: Any) -> LLMResponse:
+            assert engine.pool.checkedout() == 0, "LLM inference must not hold a DB connection"
+            generated.append(1)
+            return LLMResponse(
+                provider="test",
+                model="test-model",
+                content=(
+                    '[{"name":"Pipelining","summary":"The sender transmits many '
+                    'segments before an ACK.",'
+                    '"question_prompt":"What does Pipelining let the sender do?",'
+                    '"question_answer":"Transmit many segments before an ACK.","difficulty":2}]'
+                ),
+            )
+
+    handler = AnalysisHandler(gateway=_Gateway())  # type: ignore[arg-type]
+    consumer = StreamConsumer(
+        redis_client=redis_client,
+        engine=engine,
+        stream="events.analysis-test",
+        group="analysis-phased-test",
+        consumer="analysis-phased-test-worker",
+        handlers={
+            "document.embedded": PhasedHandler(
+                prepare=handler.prepare_document_embedded,
+                infer=handler.infer_document_embedded,
+                commit=handler.commit_document_embedded,
+            )
+        },
+        claim_idle_ms=0,
+    )
+    consumer.ensure_group()
+    assert consumer.run_once(block=False) == 1
+    assert consumer.pending_count() == 0
+
+    with engine.connect() as conn:
+        concepts = (
+            conn.execute(text("select name from concepts where user_id = :u"), {"u": user_id})
+            .scalars()
+            .all()
+        )
+        questions = conn.execute(
+            text("select count(*) from questions where user_id = :u"), {"u": user_id}
+        ).scalar_one()
+        processed = conn.execute(
+            text("select count(*) from processed_events where consumer = 'analysis-phased-test'")
+        ).scalar_one()
+        knowledge_events = conn.execute(
+            text("select count(*) from outbox where event_type = 'document.knowledge_extracted'")
+        ).scalar_one()
+    assert canonical_concept_key("Pipelining") in {canonical_concept_key(n) for n in concepts}
+    assert questions == 1
+    assert processed == 1
+    assert knowledge_events == 1
+
+    redis_client.xadd("events.analysis-test", {"event": raw})
+    assert consumer.run_once(block=False) == 1
+    assert len(generated) == 1, "duplicate event must not repeat LLM inference"
+    assert consumer.pending_count() == 0

@@ -1,12 +1,14 @@
-"""Analysis event handler: consumes document.embedded -> populates concepts & questions."""
+"""Analysis event handler: extracts knowledge with inference outside DB transactions."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import Connection, text
 
 from retenera_analysis.extractor import (
+    ExtractedConcept,
     canonical_concept_key,
     extract_with_llm,
     has_prerequisite_cue,
@@ -24,11 +26,32 @@ from retenera_core.outbox import enqueue
 log = get_logger("retenera.analysis")
 
 
+@dataclass(frozen=True)
+class AnalysisChunk:
+    id: UUID
+    text: str
+
+
+@dataclass(frozen=True)
+class PreparedAnalysis:
+    document_id: UUID
+    user_id: UUID
+    chunks: tuple[AnalysisChunk, ...]
+    existing_concepts: dict[str, tuple[UUID, str]]
+
+
+@dataclass(frozen=True)
+class InferredAnalysis:
+    prepared: PreparedAnalysis
+    chunks: tuple[tuple[UUID, bool, list[ExtractedConcept]], ...]
+
+
 class AnalysisHandler:
     def __init__(self, gateway: LLMGateway | None = None) -> None:
         self.gateway = gateway
 
-    def on_document_embedded(self, conn: Connection, event: Event) -> None:
+    def prepare_document_embedded(self, conn: Connection, event: Event) -> PreparedAnalysis | None:
+        """Read immutable source data in a short transaction."""
         payload = DocumentEmbedded.model_validate(event.payload)
         rows = conn.execute(
             text("select id, seq, text from chunks where document_id = :doc_id order by seq"),
@@ -36,25 +59,50 @@ class AnalysisHandler:
         ).fetchall()
         if not rows:
             log.warning("no_chunks_for_analysis", document_id=str(payload.document_id))
-            return
+            return None
 
-        concept_chunks: list[tuple[UUID, UUID, bool]] = []
-        seen_concepts: dict[str, tuple[UUID, str]] = {}
+        existing_concepts: dict[str, tuple[UUID, str]] = {}
         for existing in conn.execute(
             text("select id, name from concepts where user_id = :u"), {"u": event.user_id}
         ):
-            existing_key = canonical_concept_key(existing.name)
-            if existing_key:
-                seen_concepts.setdefault(existing_key, (existing.id, existing.name))
+            key = canonical_concept_key(existing.name)
+            if key:
+                existing_concepts.setdefault(key, (existing.id, existing.name))
+
+        chunks = tuple(AnalysisChunk(id=row.id, text=str(row.text)) for row in rows)
+        return PreparedAnalysis(
+            document_id=payload.document_id,
+            user_id=event.user_id,
+            chunks=chunks,
+            existing_concepts=existing_concepts,
+        )
+
+    def infer_document_embedded(self, prepared: PreparedAnalysis | None) -> InferredAnalysis | None:
+        """Call the configured LLM without holding a PostgreSQL connection."""
+        if prepared is None:
+            return None
+        extracted_chunks: list[tuple[UUID, bool, list[ExtractedConcept]]] = []
+        for chunk in prepared.chunks:
+            extracted = extract_with_llm(
+                chunk.text,
+                self.gateway,
+                document_id=str(prepared.document_id),
+            )
+            extracted_chunks.append((chunk.id, has_prerequisite_cue(chunk.text), extracted))
+        return InferredAnalysis(prepared=prepared, chunks=tuple(extracted_chunks))
+
+    def commit_document_embedded(
+        self, conn: Connection, event: Event, inferred: InferredAnalysis | None
+    ) -> None:
+        """Persist concepts, questions, edges and the outbox event atomically."""
+        if inferred is None:
+            return
+        prepared = inferred.prepared
+        seen_concepts = dict(prepared.existing_concepts)
+        concept_chunks: list[tuple[UUID, UUID, bool]] = []
         question_count = 0
 
-        for row in rows:
-            extracted = extract_with_llm(
-                row.text,
-                self.gateway,
-                document_id=str(payload.document_id),
-            )
-            prereq_cue = has_prerequisite_cue(row.text)
+        for chunk_id, prereq_cue, extracted in inferred.chunks:
             for item in extracted:
                 key = canonical_concept_key(item.name)
                 if not key:
@@ -71,21 +119,21 @@ class AnalysisHandler:
                             "returning id"
                         ),
                         {
-                            "u": event.user_id,
+                            "u": prepared.user_id,
                             "name": item.name,
                             "summary": item.summary,
-                            "doc_id": payload.document_id,
-                            "chunk_id": row.id,
+                            "doc_id": prepared.document_id,
+                            "chunk_id": chunk_id,
                         },
                     ).scalar_one()
                     seen_concepts[key] = (cid, item.name)
-                concept_chunks.append((cid, row.id, prereq_cue))
+                concept_chunks.append((cid, chunk_id, prereq_cue))
                 existing_q = conn.execute(
                     text(
                         "select 1 from questions "
                         "where user_id = :u and concept_id = :cid and chunk_id = :chunk_id"
                     ),
-                    {"u": event.user_id, "cid": cid, "chunk_id": row.id},
+                    {"u": prepared.user_id, "cid": cid, "chunk_id": chunk_id},
                 ).first()
                 if existing_q is None:
                     conn.execute(
@@ -97,9 +145,9 @@ class AnalysisHandler:
                             ":grounded, :detail)"
                         ),
                         {
-                            "u": event.user_id,
+                            "u": prepared.user_id,
                             "cid": cid,
-                            "chunk_id": row.id,
+                            "chunk_id": chunk_id,
                             "prompt": item.question_prompt,
                             "answer": item.question_answer,
                             "diff": item.difficulty,
@@ -109,7 +157,6 @@ class AnalysisHandler:
                     )
                     question_count += 1
 
-        # Link consecutive concepts with evidence chunk and confidence.
         for (prev_id, chunk_id, _), (next_id, _, next_prereq) in zip(
             concept_chunks, concept_chunks[1:], strict=False
         ):
@@ -126,7 +173,7 @@ class AnalysisHandler:
                     "on conflict (from_concept_id, to_concept_id, relation) do nothing"
                 ),
                 {
-                    "u": event.user_id,
+                    "u": prepared.user_id,
                     "a": prev_id,
                     "b": next_id,
                     "rel": relation,
@@ -140,16 +187,22 @@ class AnalysisHandler:
             conn,
             make_event(
                 DocumentKnowledgeExtracted(
-                    document_id=payload.document_id,
+                    document_id=prepared.document_id,
                     concept_count=unique_concepts,
                     question_count=question_count,
                 ),
-                user_id=event.user_id,
+                user_id=prepared.user_id,
             ),
         )
         log.info(
             "knowledge_extracted",
-            document_id=str(payload.document_id),
+            document_id=str(prepared.document_id),
             concepts=unique_concepts,
             questions=question_count,
         )
+
+    def on_document_embedded(self, conn: Connection, event: Event) -> None:
+        """Compatibility entry point for direct unit tests; production uses PhasedHandler."""
+        prepared = self.prepare_document_embedded(conn, event)
+        inferred = self.infer_document_embedded(prepared)
+        self.commit_document_embedded(conn, event, inferred)

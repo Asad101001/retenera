@@ -9,7 +9,7 @@ from retenera_core.db import make_engine, make_redis
 from retenera_core.llm import GeminiProvider, GroqProvider, LLMGateway, LLMProvider
 from retenera_core.logging import configure_logging, get_logger
 from retenera_core.metrics import start_metrics_server
-from retenera_core.streams import StreamConsumer
+from retenera_core.streams import PhasedHandler, StreamConsumer
 from retenera_core.tracing import setup_tracing
 
 
@@ -36,7 +36,13 @@ def main() -> None:
         stream="events.document",
         group="analysis",
         consumer=f"analysis-{platform.node() or 'host'}-{os.getpid()}",
-        handlers={"document.embedded": handler.on_document_embedded},
+        handlers={
+            "document.embedded": PhasedHandler(
+                prepare=handler.prepare_document_embedded,
+                infer=handler.infer_document_embedded,
+                commit=handler.commit_document_embedded,
+            )
+        },
         max_deliveries=cfg.max_deliveries,
         claim_idle_ms=cfg.claim_idle_ms,
         block_ms=cfg.consumer_block_ms,
