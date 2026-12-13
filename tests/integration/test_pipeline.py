@@ -495,26 +495,35 @@ def test_malformed_llm_output_remains_pending_and_retries(
     assert consumer.run_once(block=False) == 1
     assert consumer.pending_count() == 1
     with engine.connect() as conn:
-        assert conn.execute(
-            text(
-                "select count(*) from processed_events "
-                "where consumer = 'analysis-malformed-test'"
-            )
-        ).scalar_one() == 0
+        assert (
+            conn.execute(
+                text(
+                    "select count(*) from processed_events "
+                    "where consumer = 'analysis-malformed-test'"
+                )
+            ).scalar_one()
+            == 0
+        )
 
     assert consumer.run_once(block=False) == 1
     assert consumer.pending_count() == 0
     with engine.connect() as conn:
-        assert conn.execute(
-            text(
-                "select count(*) from processed_events "
-                "where consumer = 'analysis-malformed-test'"
-            )
-        ).scalar_one() == 1
-        assert conn.execute(
-            text(
-                "select count(*) from questions q "
-                "join chunks c on c.id = q.chunk_id where c.document_id = :doc"
-            ),
-            {"doc": document_id},
-        ).scalar_one() == 1
+        assert (
+            conn.execute(
+                text(
+                    "select count(*) from processed_events "
+                    "where consumer = 'analysis-malformed-test'"
+                )
+            ).scalar_one()
+            == 1
+        )
+        assert (
+            conn.execute(
+                text(
+                    "select count(*) from questions q "
+                    "join chunks c on c.id = q.chunk_id where c.document_id = :doc"
+                ),
+                {"doc": document_id},
+            ).scalar_one()
+            == 1
+        )
