@@ -68,7 +68,9 @@ def send_to_dlq(
         args: list[str] = [source_message_id]
         for key, value in fields.items():
             args.extend((key, value))
-        redis.eval(_SEND_TO_DLQ, 2, mapping_key, dlq, *args)
+        redis.eval(  # type: ignore[no-untyped-call]
+            _SEND_TO_DLQ, 2, mapping_key, dlq, *args
+        )
 
     log.warning("event_sent_to_dlq", stream=dlq, error=error[:200], attempts=attempts)
 
