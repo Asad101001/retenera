@@ -179,17 +179,13 @@ class StreamConsumer:
         raw = (fields or {}).get("event")
         if raw is None:
             log.error("malformed_message", stream=self.stream, message_id=msg_id)
-            self._dead_letter(
-                msg_id, fields, None, "malformed message: missing event field", 1
-            )
+            self._dead_letter(msg_id, fields, None, "malformed message: missing event field", 1)
             return
         try:
             event = Event.model_validate_json(raw)
         except ValidationError as exc:
             log.error("malformed_event", stream=self.stream, message_id=msg_id, error=str(exc))
-            self._dead_letter(
-                msg_id, fields, None, f"malformed event: {exc}", 1
-            )
+            self._dead_letter(msg_id, fields, None, f"malformed event: {exc}", 1)
             return
         handler = self.handlers.get(event.type)
         post_hook = self.post_hooks.get(event.type)
