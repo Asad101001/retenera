@@ -170,7 +170,7 @@ def test_dead_letter_hook_failure_keeps_message_pending_and_retries(
 @pytest.mark.parametrize(
     "fields",
     [
-        {},
+        {"unexpected": "payload"},
         {"event": "{not-json"},
     ],
 )
