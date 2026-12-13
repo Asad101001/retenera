@@ -539,7 +539,9 @@ def extract_with_llm(
         for item in items
     ):
         log.warning("llm_extraction_invalid_schema", document_id=document_id, model=resp.model)
-        raise LLMExtractionError(f"{resp.provider} returned extraction items with an invalid schema")
+        raise LLMExtractionError(
+            f"{resp.provider} returned extraction items with an invalid schema"
+        )
 
     out: list[ExtractedConcept] = []
     seen_keys: set[str] = set()
