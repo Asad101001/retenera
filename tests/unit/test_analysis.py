@@ -5,7 +5,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from retenera_analysis.extractor import extract_deterministic, extract_with_llm
+from retenera_analysis.extractor import (
+    LLMExtractionError,
+    extract_deterministic,
+    extract_with_llm,
+)
 from retenera_core.llm import LLMResponse, LLMUnavailableError
 
 
@@ -54,12 +58,21 @@ _PASSAGE = (
 )
 
 
-def test_invalid_llm_json_yields_no_concepts_instead_of_junk_fallback() -> None:
-    assert extract_with_llm(_PASSAGE, _gateway("not valid json at all")) == []
+def test_invalid_llm_json_raises_retryable_extraction_error() -> None:
+    with pytest.raises(LLMExtractionError, match="malformed extraction JSON"):
+        extract_with_llm(_PASSAGE, _gateway("not valid json at all"))
+
+
+def test_llm_empty_array_is_a_valid_empty_extraction() -> None:
+    assert extract_with_llm(_PASSAGE, _gateway("[]")) == []
+
+
+def test_llm_invalid_item_schema_raises_retryable_extraction_error() -> None:
+    with pytest.raises(LLMExtractionError, match="invalid schema"):
+        extract_with_llm(_PASSAGE, _gateway(json.dumps([{"name": "Pipelining"}])))
 
 
 def test_llm_with_no_valid_items_yields_no_concepts_instead_of_junk_fallback() -> None:
-    assert extract_with_llm(_PASSAGE, _gateway("[]")) == []
     bad = json.dumps(
         [{"name": "Lost", "question_prompt": "What is lost?", "question_answer": "Packets."}]
     )
