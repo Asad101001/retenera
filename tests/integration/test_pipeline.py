@@ -351,9 +351,7 @@ def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
             {"doc": document_id, "body": chunk_text},
         ).scalar_one()
 
-    event = make_event(
-        DocumentEmbedded(document_id=document_id, chunk_count=1), user_id=user_id
-    )
+    event = make_event(DocumentEmbedded(document_id=document_id, chunk_count=1), user_id=user_id)
     raw = event.model_dump_json()
     redis_client.xadd("events.document", {"event": raw})
     generated: list[int] = []
@@ -395,9 +393,11 @@ def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
     assert consumer.pending_count() == 0
 
     with engine.connect() as conn:
-        concepts = conn.execute(
-            text("select name from concepts where user_id = :u"), {"u": user_id}
-        ).scalars().all()
+        concepts = (
+            conn.execute(text("select name from concepts where user_id = :u"), {"u": user_id})
+            .scalars()
+            .all()
+        )
         questions = conn.execute(
             text("select count(*) from questions where user_id = :u"), {"u": user_id}
         ).scalar_one()
