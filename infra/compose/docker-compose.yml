@@ -201,7 +201,7 @@ services:
       retries: 30
 
   n8n:
-    image: n8nio/n8n:3.4.2
+    image: n8nio/n8n:3.5.6
     restart: unless-stopped
     environment:
       DB_TYPE: postgresdb
