@@ -123,7 +123,7 @@ def test_redelivered_event_has_no_second_effect(
     relay.publish_batch()
     raw = redis_client.xrange("events.document")[0][1]["event"]
     worker.run_once(block=False)
-    redis_client.xadd("events.analysis-test", {"event": raw})
+    redis_client.xadd("events.document", {"event": raw})
     assert worker.run_once(block=False) == 1
     outbox_sql = "select count(*) from outbox where event_type = 'document.extracted'"
     assert _scalar(engine, outbox_sql) == 1
