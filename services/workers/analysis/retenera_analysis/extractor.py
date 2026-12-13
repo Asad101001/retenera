@@ -12,6 +12,11 @@ from retenera_core.logging import get_logger
 
 log = get_logger("retenera.analysis.extractor")
 
+
+class LLMExtractionError(RuntimeError):
+    """Raised when a provider returns malformed extraction output; the event should retry."""
+
+
 _STOPWORDS = {
     "the",
     "and",
@@ -493,9 +498,10 @@ def extract_with_llm(
 ) -> list[ExtractedConcept]:
     """Extract concepts and questions with the LLM; validated and grounded in *text*.
 
-    The deterministic extractor is used only when no provider is configured. If providers
-    are configured, ``LLMUnavailableError`` propagates so the event is retried instead of
-    storing low-quality fallback output, and unparseable output yields no concepts.
+    The deterministic extractor is used only when no provider is configured. Provider
+    failures propagate so the event is retried instead of storing low-quality fallback
+    output. A valid empty array means no concepts were found; malformed output raises
+    ``LLMExtractionError`` so the event remains retryable.
     """
     if gateway is None or not gateway.providers:
         return extract_deterministic(text)
@@ -523,7 +529,19 @@ def extract_with_llm(
     items = _parse_llm_items(resp.content)
     if items is None:
         log.warning("llm_extraction_unparseable", document_id=document_id, model=resp.model)
-        return []
+        raise LLMExtractionError(f"{resp.provider} returned malformed extraction JSON")
+    if any(
+        not isinstance(item, dict)
+        or any(
+            not isinstance(item.get(field), str) or not item[field].strip()
+            for field in ("name", "question_prompt", "question_answer")
+        )
+        for item in items
+    ):
+        log.warning("llm_extraction_invalid_schema", document_id=document_id, model=resp.model)
+        raise LLMExtractionError(
+            f"{resp.provider} returned extraction items with an invalid schema"
+        )
 
     out: list[ExtractedConcept] = []
     seen_keys: set[str] = set()

@@ -316,7 +316,7 @@ def test_full_phase2_pipeline_uploaded_to_embedded(
 
 
 def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
-    engine: Engine, redis_client: "redis_lib.Redis[str]"
+    clean: None, engine: Engine, redis_client: "redis_lib.Redis[str]"
 ) -> None:
     from uuid import UUID, uuid4
 
@@ -417,3 +417,104 @@ def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
     assert consumer.run_once(block=False) == 1
     assert len(generated) == 1, "duplicate event must not repeat LLM inference"
     assert consumer.pending_count() == 0
+
+
+def test_malformed_llm_output_remains_pending_and_retries(
+    clean: None, engine: Engine, redis_client: "redis_lib.Redis[str]"
+) -> None:
+    from uuid import UUID, uuid4
+
+    user_id = UUID("00000000-0000-0000-0000-000000000001")
+    document_id = uuid4()
+    chunk_text = (
+        "Selective Repeat retransmits only lost packets. Pipelining lets the sender transmit "
+        "many segments before an ACK."
+    )
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into documents "
+                "(id, user_id, filename, content_type, content_hash, object_key, "
+                "size_bytes, status) "
+                "values (:id, :user_id, 'retry-analysis.pdf', 'application/pdf', "
+                ":hash, :key, 10, 'EMBEDDED')"
+            ),
+            {
+                "id": document_id,
+                "user_id": user_id,
+                "hash": str(document_id),
+                "key": f"raw/{document_id}",
+            },
+        )
+        conn.execute(
+            text("insert into chunks (document_id, seq, text) values (:doc, 0, :body)"),
+            {"doc": document_id, "body": chunk_text},
+        )
+
+    event = make_event(DocumentEmbedded(document_id=document_id, chunk_count=1), user_id=user_id)
+    redis_client.xadd("events.analysis-malformed-test", {"event": event.model_dump_json()})
+
+    class _Gateway:
+        providers = [object()]
+
+        def __init__(self) -> None:
+            self.responses = [
+                LLMResponse(provider="test", model="test-model", content="not valid JSON"),
+                LLMResponse(
+                    provider="test",
+                    model="test-model",
+                    content=(
+                        '[{"name":"Pipelining","summary":"Sender transmits many segments.",'
+                        '"question_prompt":"What does Pipelining let the sender do?",'
+                        '"question_answer":"Transmit many segments before an ACK."}]'
+                    ),
+                ),
+            ]
+
+        def generate(self, *args: Any, **kwargs: Any) -> LLMResponse:
+            return self.responses.pop(0)
+
+    handler = AnalysisHandler(gateway=_Gateway())  # type: ignore[arg-type]
+    consumer = StreamConsumer(
+        redis_client=redis_client,
+        engine=engine,
+        stream="events.analysis-malformed-test",
+        group="analysis-malformed-test",
+        consumer="analysis-malformed-test-worker",
+        handlers={
+            "document.embedded": PhasedHandler(
+                prepare=handler.prepare_document_embedded,
+                infer=handler.infer_document_embedded,
+                commit=handler.commit_document_embedded,
+            )
+        },
+        claim_idle_ms=0,
+    )
+    consumer.ensure_group()
+
+    assert consumer.run_once(block=False) == 1
+    assert consumer.pending_count() == 1
+    with engine.connect() as conn:
+        assert conn.execute(
+            text(
+                "select count(*) from processed_events "
+                "where consumer = 'analysis-malformed-test'"
+            )
+        ).scalar_one() == 0
+
+    assert consumer.run_once(block=False) == 1
+    assert consumer.pending_count() == 0
+    with engine.connect() as conn:
+        assert conn.execute(
+            text(
+                "select count(*) from processed_events "
+                "where consumer = 'analysis-malformed-test'"
+            )
+        ).scalar_one() == 1
+        assert conn.execute(
+            text(
+                "select count(*) from questions q "
+                "join chunks c on c.id = q.chunk_id where c.document_id = :doc"
+            ),
+            {"doc": document_id},
+        ).scalar_one() == 1
