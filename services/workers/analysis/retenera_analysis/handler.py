@@ -50,9 +50,7 @@ class AnalysisHandler:
     def __init__(self, gateway: LLMGateway | None = None) -> None:
         self.gateway = gateway
 
-    def prepare_document_embedded(
-        self, conn: Connection, event: Event
-    ) -> PreparedAnalysis | None:
+    def prepare_document_embedded(self, conn: Connection, event: Event) -> PreparedAnalysis | None:
         """Read immutable source data in a short transaction."""
         payload = DocumentEmbedded.model_validate(event.payload)
         rows = conn.execute(
@@ -79,9 +77,7 @@ class AnalysisHandler:
             existing_concepts=existing_concepts,
         )
 
-    def infer_document_embedded(
-        self, prepared: PreparedAnalysis | None
-    ) -> InferredAnalysis | None:
+    def infer_document_embedded(self, prepared: PreparedAnalysis | None) -> InferredAnalysis | None:
         """Call the configured LLM without holding a PostgreSQL connection."""
         if prepared is None:
             return None
@@ -92,9 +88,7 @@ class AnalysisHandler:
                 self.gateway,
                 document_id=str(prepared.document_id),
             )
-            extracted_chunks.append(
-                (chunk.id, has_prerequisite_cue(chunk.text), extracted)
-            )
+            extracted_chunks.append((chunk.id, has_prerequisite_cue(chunk.text), extracted))
         return InferredAnalysis(prepared=prepared, chunks=tuple(extracted_chunks))
 
     def commit_document_embedded(
