@@ -223,13 +223,16 @@ class StreamConsumer:
                         # Avoid repeating expensive inference on ordinary redelivery. The
                         # commit transaction checks again to protect concurrent consumers.
                         with self.engine.connect() as conn:
-                            already_processed = conn.execute(
-                                text(
-                                    "select 1 from processed_events "
-                                    "where consumer = :consumer and event_id = :event_id"
-                                ),
-                                {"consumer": self.group, "event_id": event.id},
-                            ).first() is not None
+                            already_processed = (
+                                conn.execute(
+                                    text(
+                                        "select 1 from processed_events "
+                                        "where consumer = :consumer and event_id = :event_id"
+                                    ),
+                                    {"consumer": self.group, "event_id": event.id},
+                                ).first()
+                                is not None
+                            )
                         if already_processed:
                             outcome = "duplicate"
                         else:
