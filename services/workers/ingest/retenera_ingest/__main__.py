@@ -6,12 +6,10 @@ import threading
 from retenera_core.blobstore import make_blobstore
 from retenera_core.config import get_settings
 from retenera_core.db import make_engine, make_redis
-from retenera_core.events import Event
 from retenera_core.logging import configure_logging, get_logger
 from retenera_core.metrics import start_metrics_server
-from retenera_core.streams import PostHook, StreamConsumer
+from retenera_core.streams import StreamConsumer
 from retenera_core.tracing import setup_tracing
-from retenera_core.webhooks import send_signed_webhook
 from retenera_ingest.handler import IngestHandler
 
 
@@ -31,18 +29,6 @@ def main() -> None:
         redis=redis_client,
     )
 
-    post_hooks: dict[str, PostHook] = {}
-    n8n_url = getattr(cfg, "n8n_doc_ready_webhook_url", None)
-    if n8n_url:
-        webhook_url = n8n_url
-        hmac_secret = getattr(cfg, "n8n_hmac_secret", "")
-        timeout = getattr(cfg, "n8n_webhook_timeout_seconds", 5.0)
-
-        def notify_n8n(event: Event) -> None:
-            send_signed_webhook(webhook_url, hmac_secret, event, timeout=timeout)
-
-        post_hooks["document.embedded"] = notify_n8n
-
     consumer = StreamConsumer(
         redis_client=redis_client,
         engine=make_engine(cfg.database_url),
@@ -54,7 +40,6 @@ def main() -> None:
             "document.extracted": handler.on_document_extracted,
             "document.chunked": handler.on_document_chunked,
         },
-        post_hooks=post_hooks,
         on_dead_letter=handler.on_dead_letter,
         max_deliveries=cfg.max_deliveries,
         claim_idle_ms=cfg.claim_idle_ms,
