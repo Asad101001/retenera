@@ -6,10 +6,10 @@ import redis as redis_lib
 from sqlalchemy import Connection, Engine, text
 
 import retenera_ingest.handler as ingest_handler
-from retenera_core.dlq import replay_dlq
+from retenera_core.dlq import replay_dlq, send_to_dlq
 from retenera_core.events import DocumentChunked, Event, make_event
 from retenera_core.outbox import enqueue
-from retenera_core.streams import StreamConsumer
+from retenera_core.streams import DeadLetter, StreamConsumer
 from retenera_relay.relay import Relay
 
 USER = UUID("00000000-0000-0000-0000-000000000001")
@@ -125,3 +125,105 @@ def test_poison_message_is_dead_lettered_after_max_deliveries(
     entry = redis_client.xrange("dlq.events.document")[0][1]
     assert "max deliveries exceeded" in entry["dlq_error"]
     assert "event" in entry
+
+
+def test_dead_letter_hook_failure_keeps_message_pending_and_retries(
+    clean: None, engine: Engine, redis_client: "redis_lib.Redis[str]"
+) -> None:
+    _chunked_document(engine)
+    Relay(engine, redis_client).publish_batch()
+    hook_calls = {"n": 0}
+
+    def fail_once(conn: Connection, event: Event, error: str) -> None:
+        hook_calls["n"] += 1
+        if hook_calls["n"] == 1:
+            raise RuntimeError("database unavailable")
+
+    def dead_letter_handler(conn: Connection, event: Event) -> None:
+        raise DeadLetter("permanent processing failure", attempts=2)
+
+    consumer = StreamConsumer(
+        redis_client=redis_client,
+        engine=engine,
+        stream="events.document",
+        group="ingest",
+        consumer="c1",
+        handlers={"document.chunked": dead_letter_handler},
+        on_dead_letter=fail_once,
+        claim_idle_ms=0,
+    )
+    consumer.ensure_group()
+
+    consumer.run_once(block=False)
+
+    assert consumer.pending_count() == 1
+    assert redis_client.xlen("dlq.events.document") == 0
+    assert hook_calls["n"] == 1
+
+    consumer.run_once(block=False)
+
+    assert consumer.pending_count() == 0
+    assert redis_client.xlen("dlq.events.document") == 1
+    assert hook_calls["n"] == 2
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"unexpected": "payload"},
+        {"event": "{not-json"},
+    ],
+)
+def test_malformed_messages_are_dead_lettered_before_ack(
+    clean: None,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    fields: dict[str, str],
+) -> None:
+    redis_client.xadd("events.document", fields)
+    consumer = StreamConsumer(
+        redis_client=redis_client,
+        engine=engine,
+        stream="events.document",
+        group="ingest",
+        consumer="c1",
+        handlers={},
+        claim_idle_ms=0,
+    )
+    consumer.ensure_group()
+
+    consumer.run_once(block=False)
+
+    assert consumer.pending_count() == 0
+    assert redis_client.xlen("dlq.events.document") == 1
+    entry = redis_client.xrange("dlq.events.document")[0][1]
+    assert entry.get("dlq_source_id")
+    assert entry.get("dlq_error", "").startswith("malformed")
+
+
+def test_dlq_write_is_idempotent_and_replay_clears_source_mapping(
+    clean: None, redis_client: "redis_lib.Redis[str]"
+) -> None:
+    message = {"event": '{"id":"event-1"}'}
+    send_to_dlq(
+        redis_client,
+        "events.document",
+        message,
+        "handler failed",
+        3,
+        source_message_id="1710000000000-0",
+    )
+    send_to_dlq(
+        redis_client,
+        "events.document",
+        message,
+        "handler failed again",
+        4,
+        source_message_id="1710000000000-0",
+    )
+
+    assert redis_client.xlen("dlq.events.document") == 1
+    assert redis_client.hlen("dlq.events.document:source_ids") == 1
+    assert replay_dlq(redis_client, "events.document") == 1
+    assert redis_client.xlen("events.document") == 1
+    assert redis_client.hlen("dlq.events.document:source_ids") == 0

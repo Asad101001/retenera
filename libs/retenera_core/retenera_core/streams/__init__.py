@@ -144,20 +144,34 @@ class StreamConsumer:
         event: Event | None,
         error: str,
         attempts: int,
-    ) -> None:
-        send_to_dlq(self.redis, self.stream, dict(fields or {}), error, attempts)
+    ) -> bool:
+        # Persist the application state first. If this fails, leave the source
+        # message pending so the hook can be retried instead of losing the event.
         if event is not None and self.on_dead_letter is not None:
             try:
                 with self.engine.begin() as conn:
                     self.on_dead_letter(conn, event, error)
             except Exception:
                 log.exception("dead_letter_hook_failed", event_id=str(event.id))
+                return False
+
+        # The DLQ write is idempotent by source message ID. If Redis fails, the
+        # source message remains pending and a later delivery can safely retry.
+        send_to_dlq(
+            self.redis,
+            self.stream,
+            dict(fields or {}),
+            error,
+            attempts,
+            source_message_id=msg_id,
+        )
         self._ack(msg_id)
         reason = "max_deliveries" if error.startswith("max deliveries") else "handler"
         DEAD_LETTERED.labels(self.group, reason).inc()
         EVENTS_PROCESSED.labels(
             self.group, event.type if event else "unknown", "dead_lettered"
         ).inc()
+        return True
 
     def _handle(
         self, msg_id: str, fields: dict[str, str] | None, *, redelivered: bool = False
@@ -165,15 +179,13 @@ class StreamConsumer:
         raw = (fields or {}).get("event")
         if raw is None:
             log.error("malformed_message", stream=self.stream, message_id=msg_id)
-            EVENTS_PROCESSED.labels(self.group, "unknown", "malformed").inc()
-            self._ack(msg_id)
+            self._dead_letter(msg_id, fields, None, "malformed message: missing event field", 1)
             return
         try:
             event = Event.model_validate_json(raw)
         except ValidationError as exc:
             log.error("malformed_event", stream=self.stream, message_id=msg_id, error=str(exc))
-            EVENTS_PROCESSED.labels(self.group, "unknown", "malformed").inc()
-            self._ack(msg_id)
+            self._dead_letter(msg_id, fields, None, f"malformed event: {exc}", 1)
             return
         handler = self.handlers.get(event.type)
         post_hook = self.post_hooks.get(event.type)
