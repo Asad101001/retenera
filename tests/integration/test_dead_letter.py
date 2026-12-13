@@ -200,6 +200,7 @@ def test_malformed_messages_are_dead_lettered_before_ack(
     assert entry.get("dlq_source_id")
     assert entry.get("dlq_error", "").startswith("malformed")
 
+
 def test_dlq_write_is_idempotent_and_replay_clears_source_mapping(
     clean: None, redis_client: "redis_lib.Redis[str]"
 ) -> None:
