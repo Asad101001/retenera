@@ -17,6 +17,23 @@ log = get_logger("retenera.dlq")
 
 DLQ_PREFIX = "dlq."
 
+# Keep the source-message mapping alongside the DLQ stream so retries after a
+# partial failure cannot create multiple copies of the same dead-letter entry.
+_SEND_TO_DLQ = """
+local existing = redis.call('HGET', KEYS[1], ARGV[1])
+if existing then
+    return existing
+end
+local fields = {}
+for i = 2, #ARGV, 2 do
+    table.insert(fields, ARGV[i])
+    table.insert(fields, ARGV[i + 1])
+end
+local id = redis.call('XADD', KEYS[2], '*', unpack(fields))
+redis.call('HSET', KEYS[1], ARGV[1], id)
+return id
+"""
+
 
 def dlq_stream(original_stream: str) -> str:
     """Return the DLQ stream name for a given source stream."""
@@ -29,13 +46,30 @@ def send_to_dlq(
     message: dict[str, str],
     error: str,
     attempts: int,
+    *,
+    source_message_id: str | None = None,
 ) -> None:
-    """Write a failed message to its DLQ stream."""
+    """Write a failed message to its DLQ stream.
+
+    When the source Redis message ID is supplied, the write is idempotent. This
+    matters when a worker successfully writes to the DLQ but fails before it
+    can acknowledge the original message.
+    """
     dlq = dlq_stream(original_stream)
     fields = dict(message)
     fields["dlq_error"] = error[:2000]
     fields["dlq_attempts"] = str(attempts)
-    redis.xadd(dlq, fields)
+
+    if source_message_id is None:
+        redis.xadd(dlq, fields)
+    else:
+        fields["dlq_source_id"] = source_message_id
+        mapping_key = f"{dlq}:source_ids"
+        args: list[str] = [source_message_id]
+        for key, value in fields.items():
+            args.extend((key, value))
+        redis.eval(_SEND_TO_DLQ, 2, mapping_key, dlq, *args)
+
     log.warning("event_sent_to_dlq", stream=dlq, error=error[:200], attempts=attempts)
 
 
@@ -56,6 +90,9 @@ def replay_dlq(
         replay_fields = {k: v for k, v in fields.items() if not k.startswith("dlq_")}
         redis.xadd(original_stream, replay_fields)
         redis.xdel(dlq, msg_id)
+        source_id = fields.get("dlq_source_id")
+        if source_id:
+            redis.hdel(f"{dlq}:source_ids", source_id)
         replayed += 1
     if replayed:
         log.info("dlq_replayed", stream=original_stream, count=replayed)
