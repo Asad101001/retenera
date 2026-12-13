@@ -366,7 +366,8 @@ def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
                 provider="test",
                 model="test-model",
                 content=(
-                    '[{"name":"Pipelining","summary":"The sender transmits many segments before an ACK.",'
+                    '[{"name":"Pipelining","summary":"The sender transmits many '
+                    'segments before an ACK.",'
                     '"question_prompt":"What does Pipelining let the sender do?",'
                     '"question_answer":"Transmit many segments before an ACK.","difficulty":2}]'
                 ),
