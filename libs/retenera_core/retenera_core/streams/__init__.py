@@ -1,5 +1,6 @@
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import ValidationError
@@ -14,6 +15,18 @@ from retenera_core.metrics import DEAD_LETTERED, EVENTS_PROCESSED, HANDLER_SECON
 from retenera_core.tracing import span
 
 Handler = Callable[[Connection, Event], None]
+
+
+@dataclass(frozen=True)
+class PhasedHandler:
+    """Run slow external work between short preparation and commit transactions."""
+
+    prepare: Callable[[Connection, Event], Any]
+    infer: Callable[[Any], Any]
+    commit: Callable[[Connection, Event, Any], None]
+
+
+HandlerSpec = Handler | PhasedHandler
 PostHook = Callable[[Event], None]
 DeadLetterHook = Callable[[Connection, Event, str], None]
 Message = tuple[str, dict[str, str] | None]
@@ -37,7 +50,7 @@ class StreamConsumer:
         stream: str,
         group: str,
         consumer: str,
-        handlers: dict[str, Handler],
+        handlers: dict[str, HandlerSpec],
         post_hooks: dict[str, PostHook] | None = None,
         on_dead_letter: DeadLetterHook | None = None,
         max_deliveries: int = 5,
@@ -206,17 +219,46 @@ class StreamConsumer:
         with correlation_context(event.correlation_id):
             with span(f"consume {event.type}", event.traceparent, {"group": self.group}):
                 try:
-                    with self.engine.begin() as conn:
-                        fresh = conn.execute(
-                            text(
-                                "insert into processed_events (consumer, event_id) "
-                                "values (:consumer, :event_id) on conflict do nothing"
-                            ),
-                            {"consumer": self.group, "event_id": event.id},
-                        ).rowcount
-                        if fresh and handler is not None:
-                            handler(conn, event)
-                    outcome = "processed" if fresh else "duplicate"
+                    if isinstance(handler, PhasedHandler):
+                        # Avoid repeating expensive inference on ordinary redelivery. The
+                        # commit transaction checks again to protect concurrent consumers.
+                        with self.engine.connect() as conn:
+                            already_processed = conn.execute(
+                                text(
+                                    "select 1 from processed_events "
+                                    "where consumer = :consumer and event_id = :event_id"
+                                ),
+                                {"consumer": self.group, "event_id": event.id},
+                            ).first() is not None
+                        if already_processed:
+                            outcome = "duplicate"
+                        else:
+                            with self.engine.connect() as conn:
+                                prepared = handler.prepare(conn, event)
+                            inferred = handler.infer(prepared)
+                            with self.engine.begin() as conn:
+                                fresh = conn.execute(
+                                    text(
+                                        "insert into processed_events (consumer, event_id) "
+                                        "values (:consumer, :event_id) on conflict do nothing"
+                                    ),
+                                    {"consumer": self.group, "event_id": event.id},
+                                ).rowcount
+                                if fresh:
+                                    handler.commit(conn, event, inferred)
+                            outcome = "processed" if fresh else "duplicate"
+                    else:
+                        with self.engine.begin() as conn:
+                            fresh = conn.execute(
+                                text(
+                                    "insert into processed_events (consumer, event_id) "
+                                    "values (:consumer, :event_id) on conflict do nothing"
+                                ),
+                                {"consumer": self.group, "event_id": event.id},
+                            ).rowcount
+                            if fresh and handler is not None:
+                                handler(conn, event)
+                        outcome = "processed" if fresh else "duplicate"
                 except DeadLetter as exc:
                     self._dead_letter(msg_id, fields, event, exc.error, exc.attempts)
                     return
