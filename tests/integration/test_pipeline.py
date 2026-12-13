@@ -123,7 +123,7 @@ def test_redelivered_event_has_no_second_effect(
     relay.publish_batch()
     raw = redis_client.xrange("events.document")[0][1]["event"]
     worker.run_once(block=False)
-    redis_client.xadd("events.document", {"event": raw})
+    redis_client.xadd("events.analysis-test", {"event": raw})
     assert worker.run_once(block=False) == 1
     outbox_sql = "select count(*) from outbox where event_type = 'document.extracted'"
     assert _scalar(engine, outbox_sql) == 1
@@ -366,8 +366,8 @@ def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
                 provider="test",
                 model="test-model",
                 content=(
-                    '[{"name":"Pipelining","summary":"The sender transmits many segments "'
-                    'before an ACK.","question_prompt":"What does Pipelining let the sender do?",'
+                    '[{"name":"Pipelining","summary":"The sender transmits many segments before an ACK.",'
+                    '"question_prompt":"What does Pipelining let the sender do?",'
                     '"question_answer":"Transmit many segments before an ACK.","difficulty":2}]'
                 ),
             )
@@ -376,7 +376,7 @@ def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
     consumer = StreamConsumer(
         redis_client=redis_client,
         engine=engine,
-        stream="events.document",
+        stream="events.analysis-test",
         group="analysis-phased-test",
         consumer="analysis-phased-test-worker",
         handlers={
