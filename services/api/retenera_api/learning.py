@@ -258,7 +258,25 @@ def submit_attempt(body: AttemptIn, request: Request) -> Any:
         except IntegrityError as exc:
             raise HTTPException(409, "question already answered in this study session") from exc
         if not inserted:
-            raise HTTPException(409, "attempt_id was concurrently used for a different attempt")
+            existing = conn.execute(
+                text(
+                    "select question_id, user_id, session_id, grade, latency_ms "
+                    "from attempts where id = :id"
+                ),
+                {"id": attempt_id},
+            ).one()
+            if (
+                existing.question_id != body.question_id
+                or existing.user_id != cfg.default_user_id
+                or existing.session_id != body.session_id
+                or existing.grade != body.grade
+                or existing.latency_ms != body.latency_ms
+            ):
+                raise HTTPException(409, "attempt_id already used for a different attempt")
+            return JSONResponse(
+                AttemptOut(attempt_id=attempt_id, duplicate=True).model_dump(mode="json"),
+                status_code=200,
+            )
         enqueue(
             conn,
             make_event(
