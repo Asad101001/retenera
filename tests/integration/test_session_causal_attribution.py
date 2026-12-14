@@ -161,8 +161,7 @@ def test_legacy_session_with_unverified_questions_is_blocked_and_cancellable(
         ).scalar_one()
         conn.execute(
             text(
-                "insert into study_session_items (session_id, question_id, seq) "
-                "values (:s, :q, 0)"
+                "insert into study_session_items (session_id, question_id, seq) values (:s, :q, 0)"
             ),
             {"s": session_id, "q": question_id},
         )
