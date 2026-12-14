@@ -22,14 +22,15 @@ def _make_app_client(conn: MagicMock) -> TestClient:
     engine.begin.return_value.__exit__.return_value = False
     engine.connect.return_value.__enter__.return_value = conn
     engine.connect.return_value.__exit__.return_value = False
+    settings = Settings(default_user_id=USER_ID, internal_api_token="test-internal-token")
     app = create_app(
         engine=engine,
         redis_client=MagicMock(),
         blobstore=MagicMock(),
-        settings=Settings(default_user_id=USER_ID),
+        settings=settings,
     )
     app.state.engine = engine
-    app.state.settings = Settings(default_user_id=USER_ID)
+    app.state.settings = settings
     app.state.clock = lambda: datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
     return TestClient(app)
 
@@ -153,5 +154,12 @@ def test_tier0_action_cannot_be_decided_by_human() -> None:
     conn.execute.return_value = res
 
     client = _make_app_client(conn)
-    resp = client.post(f"/agent/actions/{row.id}/decision", json={"decision": "approve"})
+    denied = client.post(f"/agent/actions/{row.id}/decision", json={"decision": "approve"})
+    assert denied.status_code == 401
+
+    resp = client.post(
+        f"/agent/actions/{row.id}/decision",
+        json={"decision": "approve"},
+        headers={"x-retenera-internal-token": "test-internal-token"},
+    )
     assert resp.status_code == 409

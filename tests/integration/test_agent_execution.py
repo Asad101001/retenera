@@ -195,16 +195,17 @@ def test_tier1_approval_endpoints_require_internal_token(
     headers = {"x-retenera-internal-token": "test-internal-token"}
     with TestClient(app) as client:
         assert client.get("/agent/approvals").status_code == 401
-        assert client.get(
-            "/agent/approvals", headers={"x-retenera-internal-token": "wrong"}
-        ).status_code == 401
+        assert (
+            client.get(
+                "/agent/approvals", headers={"x-retenera-internal-token": "wrong"}
+            ).status_code
+            == 401
+        )
         pending = client.get("/agent/approvals", headers=headers)
         assert pending.status_code == 200
         assert any(item["id"] == str(action_id) for item in pending.json())
 
-        denied = client.post(
-            f"/agent/actions/{action_id}/decision", json={"decision": "approve"}
-        )
+        denied = client.post(f"/agent/actions/{action_id}/decision", json={"decision": "approve"})
         assert denied.status_code == 401
         approved = client.post(
             f"/agent/actions/{action_id}/decision",

@@ -18,7 +18,6 @@ from sqlalchemy import text
 
 from retenera_core.agent_status import recompute_run_status
 
-
 router = APIRouter(prefix="/agent", tags=["agent"])
 
 
@@ -28,6 +27,7 @@ def _require_internal_token(request: Request, token: str | None) -> None:
         raise HTTPException(503, "internal api token is not configured")
     if not token or not hmac.compare_digest(token, expected):
         raise HTTPException(401, "invalid internal token")
+
 
 ActionType = Literal[
     "review_concept",
