@@ -162,7 +162,8 @@ def due_questions(
             "select q.id, q.concept_id, c.name, q.prompt, q.answer, q.difficulty, s.due_at "
             "from question_schedule s join questions q on q.id = s.question_id "
             "join concepts c on c.id = q.concept_id "
-            "where s.user_id = :u and s.due_at <= :now and q.grounded is true order by s.due_at, q.id limit :limit"
+            "where s.user_id = :u and s.due_at <= :now and q.grounded is true "
+            "order by s.due_at, q.id limit :limit"
         ),
         {"u": user_id, "now": now, "limit": limit},
     ).all()
@@ -191,7 +192,8 @@ def count_due(conn: Connection, user_id: UUID, now: datetime) -> tuple[int, int]
     ).scalar_one()
     new = conn.execute(
         text(
-            "select count(*) from questions q where q.user_id = :u and q.grounded is true and not exists "
+            "select count(*) from questions q "
+            "where q.user_id = :u and q.grounded is true and not exists "
             "(select 1 from question_schedule s where s.question_id = q.id)"
         ),
         {"u": user_id},
