@@ -317,7 +317,6 @@ def test_expired_lease_cannot_commit_even_before_reclaim(clean: None, engine: En
         )
 
 
-
 def test_expired_lease_cannot_mark_job_failed_before_reclaim(clean: None, engine: Engine) -> None:
     """An expired owner cannot schedule retries or mark failure after its lease ends."""
     from uuid import uuid4
