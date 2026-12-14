@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 import re
-
-import httpx
 from dataclasses import dataclass
 from typing import Any
+
+import httpx
 
 from retenera_core.llm import LLMGateway
 from retenera_core.logging import get_logger
