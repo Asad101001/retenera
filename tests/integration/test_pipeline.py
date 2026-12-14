@@ -527,9 +527,7 @@ def test_malformed_llm_output_remains_pending_and_retries(
         def generate(self, *args: Any, **kwargs: Any) -> LLMResponse:
             return self.responses.pop(0)
 
-    monkeypatch.setattr(
-        "retenera_analysis.extractor._ml_entailment_score", lambda *_: 0.95
-    )
+    monkeypatch.setattr("retenera_analysis.extractor._ml_entailment_score", lambda *_: 0.95)
     handler = AnalysisHandler(gateway=_Gateway())  # type: ignore[arg-type]
     consumer = StreamConsumer(
         redis_client=redis_client,
@@ -644,9 +642,7 @@ def test_analysis_does_not_infer_edges_from_adjacent_concepts_or_generic_cues(
                 )
             return LLMResponse(provider="test", model="test-model", content=content)
 
-    monkeypatch.setattr(
-        "retenera_analysis.extractor._ml_entailment_score", lambda *_: 0.95
-    )
+    monkeypatch.setattr("retenera_analysis.extractor._ml_entailment_score", lambda *_: 0.95)
     handler = AnalysisHandler(gateway=_Gateway())  # type: ignore[arg-type]
     event = make_event(
         DocumentEmbedded(document_id=document_id, chunk_count=2),
