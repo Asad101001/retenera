@@ -10,8 +10,7 @@ def main() -> int:
     database_url = os.environ.get("DATABASE_URL")
     if not database_url:
         print(
-            "DATABASE_URL must point to the database you intend to migrate; "
-            "refusing to guess.",
+            "DATABASE_URL must point to the database you intend to migrate; refusing to guess.",
             file=sys.stderr,
         )
         return 2
@@ -19,9 +18,7 @@ def main() -> int:
     engine = create_engine(database_url, pool_pre_ping=True)
     try:
         with engine.connect() as conn:
-            has_attempts = conn.execute(
-                text("select to_regclass('public.attempts')")
-            ).scalar_one()
+            has_attempts = conn.execute(text("select to_regclass('public.attempts')")).scalar_one()
             if has_attempts is None:
                 print("No attempts table found; migration 0013 has no legacy rows to inspect.")
                 return 0
@@ -40,14 +37,18 @@ def main() -> int:
                 )
                 return 0
 
-            duplicates = conn.execute(
-                text(
-                    "select session_id, question_id, count(*) as attempts "
-                    "from attempts where session_id is not null "
-                    "group by session_id, question_id having count(*) > 1 "
-                    "order by attempts desc, session_id, question_id limit 20"
+            duplicates = (
+                conn.execute(
+                    text(
+                        "select session_id, question_id, count(*) as attempts "
+                        "from attempts where session_id is not null "
+                        "group by session_id, question_id having count(*) > 1 "
+                        "order by attempts desc, session_id, question_id limit 20"
+                    )
                 )
-            ).mappings().all()
+                .mappings()
+                .all()
+            )
     finally:
         engine.dispose()
 
