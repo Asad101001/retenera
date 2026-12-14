@@ -28,6 +28,7 @@ def _require_internal_token(request: Request, token: str | None) -> None:
     if not token or not hmac.compare_digest(token, expected):
         raise HTTPException(401, "invalid internal token")
 
+
 ActionType = Literal[
     "review_concept",
     "generate_quiz",
