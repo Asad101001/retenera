@@ -70,7 +70,9 @@ class IngestHandler:
         try:
             pages = extract_pdf(data)
         except ExtractionError as exc:
-            self._fail(conn, event, payload.document_id, str(exc), stage="extract")
+            self._fail(
+                conn, event, payload.document_id, str(exc), stage="extract", expected_status="UPLOADED"
+            )
             return
         text_key = f"text/{payload.document_id}.txt"
         body = "\f".join(pages)
@@ -119,7 +121,14 @@ class IngestHandler:
         pages = raw.split("\f")
         chunks = chunk_pages(pages)
         if not chunks:
-            self._fail(conn, event, payload.document_id, "no chunks produced", stage="chunk")
+            self._fail(
+                conn,
+                event,
+                payload.document_id,
+                "no chunks produced",
+                stage="chunk",
+                expected_status="EXTRACTED",
+            )
             return
 
         for chunk in chunks:
@@ -264,14 +273,15 @@ class IngestHandler:
         document_id: UUID,
         error: str,
         stage: str,
+        expected_status: str,
     ) -> None:
         updated = conn.execute(
             text(
                 "update documents set status = 'FAILED', error = :error, "
                 "attempts = attempts + 1, updated_at = now() "
-                "where id = :id and status not in ('EMBEDDED', 'FAILED')"
+                "where id = :id and status = :expected_status"
             ),
-            {"error": error, "id": document_id},
+            {"error": error, "id": document_id, "expected_status": expected_status},
         ).rowcount
         if updated:
             enqueue(
