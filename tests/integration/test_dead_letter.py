@@ -5,9 +5,8 @@ import pytest
 import redis as redis_lib
 from sqlalchemy import Connection, Engine, text
 
-import retenera_ingest.handler as ingest_handler
-from retenera_core.dlq import replay_dlq, send_to_dlq
 from retenera_core.blobstore import FilesystemBlobStore
+from retenera_core.dlq import replay_dlq, send_to_dlq
 from retenera_core.events import (
     DocumentChunked,
     DocumentExtracted,
@@ -17,6 +16,7 @@ from retenera_core.events import (
 )
 from retenera_core.outbox import enqueue
 from retenera_core.streams import DeadLetter, StreamConsumer
+import retenera_ingest.handler as ingest_handler
 from retenera_ingest.handler import IngestHandler
 from retenera_relay.relay import Relay
 
@@ -73,7 +73,7 @@ def test_stale_embedding_commit_cannot_overwrite_completed_document(
     event = make_event(
         DocumentChunked(document_id=doc_id, chunk_count=1, text_key="t"), user_id=USER
     )
-    handler = IngestHandler(blobstore)  # type: ignore[arg-type]
+    handler = IngestHandler(blobstore)
     inferred = (
         DocumentChunked.model_validate(event.payload),
         [(chunk_id, "hello world")],
@@ -156,7 +156,7 @@ def test_extracted_event_dead_letter_can_be_replayed_at_its_original_stage(
     blobstore: FilesystemBlobStore,
 ) -> None:
     text_key = "text/replay-extracted.txt"
-    body = "TCP provides reliable byte-stream delivery.\\n\\nUDP is connectionless."
+    body = "TCP provides reliable byte-stream delivery.\n\nUDP is connectionless."
     blobstore.put(text_key, body.encode("utf-8"), "text/plain")
     with engine.begin() as conn:
         doc_id = conn.execute(
