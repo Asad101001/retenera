@@ -14,7 +14,6 @@ from retenera_analysis.extractor import (
 from retenera_core.llm import LLMResponse, LLMUnavailableError
 
 
-
 @pytest.fixture(autouse=True)
 def _allow_semantically_grounded_test_answers(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("retenera_analysis.extractor._ml_entailment_score", lambda *_: 0.95)
