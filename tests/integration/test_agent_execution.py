@@ -403,6 +403,9 @@ def test_expired_lease_cannot_mark_job_failed_before_reclaim(clean: None, engine
         assert row.last_error is None
         assert row.lease_token == lease_token
         assert row.lease_expires_at < conn.execute(text("select now()")).scalar_one()
-        assert conn.execute(
-            text("select status from proposed_actions where id = :id"), {"id": action_id}
-        ).scalar_one() == "approved"
+        assert (
+            conn.execute(
+                text("select status from proposed_actions where id = :id"), {"id": action_id}
+            ).scalar_one()
+            == "approved"
+        )
