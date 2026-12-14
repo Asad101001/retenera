@@ -293,9 +293,7 @@ def test_generate_quiz_attribution_requires_attempting_generated_question(
     generated_q = UUID(res["question_id"])
     with engine.connect() as conn:
         grounded_row = conn.execute(
-            text(
-                "select grounded, grounding_detail, prompt, answer from questions where id = :q"
-            ),
+            text("select grounded, grounding_detail, prompt, answer from questions where id = :q"),
             {"q": generated_q},
         ).one()
     assert grounded_row.grounded is True
