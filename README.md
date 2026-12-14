@@ -19,8 +19,6 @@ Collecting knowledge is not the same as retaining it. **Retenera** bridges inges
 
 ---
 
----
-
 ## Project status and boundaries
 
 Retenera is an actively hardened, single-user engineering project—not a production-ready multi-tenant service. The current API does not provide a complete user authentication and authorization layer. Keep the default Compose deployment on a trusted local machine; do not expose its ports directly to the internet.
@@ -85,12 +83,11 @@ Redis delivery is **at least once**, not exactly once. Consumers use a processed
 
 ## Quickstart
 
-1. Copy the development environment file.
+1. Copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell, or `cp .env.example .env` on Linux/macOS).
 2. Change the development credentials and secrets in `.env`, especially `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`, `INTERNAL_API_TOKEN`, and `N8N_ENCRYPTION_KEY`.
 3. Set `N8N_HMAC_SECRET` when using the n8n webhook integration. Hosted LLM keys are optional.
 
 ```bash
-cp .env.example .env
 docker compose --env-file .env -f infra/compose/docker-compose.yml up -d --build --wait
 ```
 
