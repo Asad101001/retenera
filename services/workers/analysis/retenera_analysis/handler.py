@@ -99,6 +99,7 @@ class AnalysisHandler:
         prepared = inferred.prepared
         seen_concepts = dict(prepared.existing_concepts)
         question_count = 0
+        document_concept_ids: set[UUID] = set()
 
         for chunk_id, extracted in inferred.chunks:
             for item in extracted:
@@ -125,6 +126,7 @@ class AnalysisHandler:
                         },
                     ).scalar_one()
                     seen_concepts[key] = (cid, item.name)
+                document_concept_ids.add(cid)
                 existing_q = conn.execute(
                     text(
                         "select 1 from questions "
