@@ -113,7 +113,6 @@ def test_is_grounded_rejects_unrelated_hallucination() -> None:
     assert is_grounded("Quantum entanglement teleports photons across galaxies.", ctx) is False
 
 
-
 def test_agent_quiz_fallback_is_a_source_sentence_cloze() -> None:
     prep = PreparedAction(
         action_type="generate_quiz",
