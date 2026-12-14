@@ -190,7 +190,10 @@ def submit_attempt(body: AttemptIn, request: Request) -> Any:
     attempt_id = body.attempt_id or uuid4()
     with request.app.state.engine.begin() as conn:
         question = conn.execute(
-            text("select concept_id from questions where id = :q and user_id = :u"),
+            text(
+                "select concept_id from questions where id = :q and user_id = :u "
+                "and grounded is true"
+            ),
             {"q": body.question_id, "u": cfg.default_user_id},
         ).one_or_none()
         if question is None:
