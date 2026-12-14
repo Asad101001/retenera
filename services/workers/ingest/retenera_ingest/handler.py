@@ -287,10 +287,21 @@ class IngestHandler:
         raw_id = event.payload.get("document_id")
         if raw_id is None:
             return
+        expected_statuses = {
+            "document.uploaded": ["UPLOADED"],
+            "document.extracted": ["EXTRACTED"],
+            "document.chunked": ["CHUNKED", "DLQ"],
+        }.get(event.type)
+        if expected_statuses is None:
+            return
         conn.execute(
             text(
                 "update documents set status = 'DLQ', error = :error, updated_at = now() "
-                "where id = :id and status not in ('EMBEDDED', 'FAILED')"
+                "where id = :id and status = any(:expected_statuses)"
             ),
-            {"error": f"dead-lettered: {error}"[:500], "id": raw_id},
+            {
+                "error": f"dead-lettered: {error}"[:500],
+                "id": raw_id,
+                "expected_statuses": expected_statuses,
+            },
         )
