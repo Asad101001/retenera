@@ -130,7 +130,10 @@ def generate_candidates(
             "coalesce(ls.attempt_count, 0) as attempts "
             "from concepts c left join learner_state ls "
             "on ls.user_id = c.user_id and ls.concept_id = c.id "
-            "where c.user_id = :u order by coalesce(ls.mastery, 0), c.name limit 50"
+            "where c.user_id = :u and exists ("
+            "select 1 from questions q where q.user_id = c.user_id "
+            "and q.concept_id = c.id and q.grounded is true) "
+            "order by coalesce(ls.mastery, 0), c.name limit 50"
         ),
         {"u": user_id},
     ).all()
