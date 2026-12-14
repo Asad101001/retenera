@@ -11,7 +11,7 @@
 
 Collecting knowledge is not the same as retaining it. **Retenera** bridges ingestion and retention through a disciplined, event-driven architecture:
 
-1. **LLM Last**: Deterministic code handles extraction, chunking, hybrid retrieval, SM-2 scheduling, and candidate generation. LLMs only assist with concept/quiz authoring. If a provider is configured but unavailable, analysis events are retried and then dead-lettered rather than storing low-quality output; deterministic extraction is used only when no provider is configured.
+1. **LLM Last**: Deterministic code handles extraction, chunking, hybrid retrieval, SM-2 scheduling, and candidate generation. LLMs only assist with concept/quiz authoring. If a provider is configured but unavailable, analysis events are retried and then dead-lettered rather than storing low-quality output; deterministic extraction is used only when no provider is configured. LLM-authored answers must pass source-overlap checks and local NLI entailment verification before they can be marked grounded.
 2. **No hosted LLM required for core flows**: PDF extraction, chunking, local embeddings, search, and review scheduling do not require a Groq or Gemini key. The local ML service is still used for embeddings and reranking; retrieval can fall back to Postgres full-text search if that service is unavailable.
 3. **Closed Action Space**: The agent only proposes and executes typed actions (`review_concept`, `generate_quiz`, `schedule_session`, `request_material`) with Tier 0 (pre-authorized) and Tier 1 (human approval) gating.
 4. **Events as Source of Truth**: State transitions and outbox events share an ACID transaction; Redis Streams consumer groups provide at-least-once delivery with `processed_events` idempotency. Dead-letter records retain the failed ingestion event type so replay resumes only the matching document stage.
@@ -25,7 +25,7 @@ Retenera is an actively hardened, single-user engineering project—not a produc
 
 The values in `.env.example` are development defaults, not production secrets. Replace them before sharing a machine or enabling integrations. Configure `GROQ_API_KEY` or `GEMINI_API_KEY` only when you want hosted LLM-backed concept and question authoring. The local ML service downloads model weights on first start and can be CPU- and disk-intensive.
 
-The current application scope is one configured owner. Multi-user isolation, public deployment, and production secret management are not claimed as implemented. Only questions marked as grounded are offered for review or counted as available; unverified legacy cards remain hidden until they are regenerated or independently verified. Agent-generated quizzes use a source-sentence cloze fallback, or require the local NLI model to entail the proposed answer before the card is marked grounded.
+The current application scope is one configured owner. Multi-user isolation, public deployment, and production secret management are not claimed as implemented. Only questions marked as grounded are offered for review or counted as available; unverified legacy cards remain hidden until they are regenerated or independently verified. Both document analysis and agent quiz generation require source-overlap checks and local NLI entailment for LLM-authored answers. Agent generation can fall back to a source-sentence cloze; if semantic verification is unavailable and no valid cloze exists, it abstains instead of storing an unchecked card.
 
 ## How the pipeline fits together
 
