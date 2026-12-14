@@ -392,8 +392,10 @@ def test_expired_lease_cannot_mark_job_failed_before_reclaim(clean: None, engine
 
     with engine.connect() as conn:
         row = conn.execute(
-            text("select status, attempts, last_error, lease_token, lease_expires_at "
-            "from agent_jobs where id = :id"),
+            text(
+                "select status, attempts, last_error, lease_token, lease_expires_at "
+                "from agent_jobs where id = :id"
+            ),
             {"id": job_id},
         ).one()
         assert row.status == "running"
