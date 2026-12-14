@@ -527,3 +527,94 @@ def test_malformed_llm_output_remains_pending_and_retries(
             ).scalar_one()
             == 1
         )
+
+def test_prerequisite_edge_evidence_uses_chunk_with_prerequisite_cue(
+    clean: None, engine: Engine
+) -> None:
+    from uuid import UUID, uuid4
+
+    user_id = UUID("00000000-0000-0000-0000-000000000001")
+    document_id = uuid4()
+    first_text = (
+        "Transmission Control Protocol (TCP) provides reliable byte-stream delivery. "
+        "TCP is widely used."
+    )
+    second_text = (
+        "Sequence Numbers are used by TCP. TCP requires sequence numbers to order segments."
+    )
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into documents "
+                "(id, user_id, filename, content_type, content_hash, object_key, "
+                "size_bytes, status) "
+                "values (:id, :user_id, 'edge-evidence.pdf', 'application/pdf', "
+                ":hash, :key, 10, 'EMBEDDED')"
+            ),
+            {
+                "id": document_id,
+                "user_id": user_id,
+                "hash": str(document_id),
+                "key": f"raw/{document_id}",
+            },
+        )
+        first_chunk_id = conn.execute(
+            text(
+                "insert into chunks (document_id, seq, text) "
+                "values (:doc, 0, :body) returning id"
+            ),
+            {"doc": document_id, "body": first_text},
+        ).scalar_one()
+        second_chunk_id = conn.execute(
+            text(
+                "insert into chunks (document_id, seq, text) "
+                "values (:doc, 1, :body) returning id"
+            ),
+            {"doc": document_id, "body": second_text},
+        ).scalar_one()
+
+    class _Gateway:
+        providers = [object()]
+
+        def generate(self, prompt: str, **kwargs: Any) -> LLMResponse:
+            if "Sequence Numbers are used by TCP" in prompt:
+                content = (
+                    '[{"name":"Sequence Numbers","summary":"TCP requires sequence numbers '
+                    'to order segments.","question_prompt":"How does TCP use sequence numbers?",'
+                    '"question_answer":"TCP requires sequence numbers to order segments.",'
+                    '"difficulty":3}]'
+                )
+            else:
+                content = (
+                    '[{"name":"TCP","summary":"TCP provides reliable byte-stream delivery.",'
+                    '"question_prompt":"What delivery does TCP provide?",'
+                    '"question_answer":"TCP provides reliable byte-stream delivery.",'
+                    '"difficulty":3}]'
+                )
+            return LLMResponse(provider="test", model="test-model", content=content)
+
+    handler = AnalysisHandler(gateway=_Gateway())  # type: ignore[arg-type]
+    event = make_event(
+        DocumentEmbedded(document_id=document_id, chunk_count=2),
+        user_id=user_id,
+    )
+    with engine.connect() as conn:
+        prepared = handler.prepare_document_embedded(conn, event)
+    inferred = handler.infer_document_embedded(prepared)
+    with engine.begin() as conn:
+        handler.commit_document_embedded(conn, event, inferred)
+
+    with engine.connect() as conn:
+        edge = conn.execute(
+            text(
+                "select relation, evidence_chunk_id from concept_edges "
+                "where user_id = :u and from_concept_id = "
+                "(select id from concepts where user_id = :u and name = 'TCP') "
+                "and to_concept_id = "
+                "(select id from concepts where user_id = :u and name = 'Sequence Numbers')"
+            ),
+            {"u": user_id},
+        ).one()
+    assert edge.relation == "prerequisite"
+    assert edge.evidence_chunk_id == second_chunk_id
+    assert edge.evidence_chunk_id != first_chunk_id
