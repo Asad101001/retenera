@@ -113,6 +113,13 @@ def _tick(client: TestClient, name: str, key: str) -> Any:
     return client.post(f"/internal/ticks/{name}", json={"key": key}, headers=_internal())
 
 
+def test_api_readiness_reports_database_and_redis_health(client: TestClient) -> None:
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json()["postgres"] == "ok"
+    assert response.json()["redis"] == "ok"
+
+
 def test_new_questions_are_offered_up_to_the_new_card_limit(
     client: TestClient, engine: Engine
 ) -> None:
