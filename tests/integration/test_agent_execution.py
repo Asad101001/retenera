@@ -178,7 +178,8 @@ def test_tier1_approval_endpoints_require_internal_token(
         action_id = conn.execute(
             text(
                 "insert into proposed_actions "
-                "(run_id, user_id, candidate_key, action_type, payload, tier, status, idempotency_key) "
+                "(run_id, user_id, candidate_key, action_type, payload, tier, status, "
+                "idempotency_key) "
                 "values (:r, :u, 'session:auth', 'schedule_session', '{}'::jsonb, "
                 "1, 'proposed', 'auth-approval-action') returning id"
             ),
