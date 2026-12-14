@@ -212,11 +212,6 @@ class IngestHandler:
         if inferred is None:
             return
         payload, items, embeddings = inferred
-        for (chunk_id, _), vec in zip(items, embeddings, strict=True):
-            conn.execute(
-                text("update chunks set embedding = cast(:vec as vector) where id = :id"),
-                {"vec": self._pg_vector(vec), "id": chunk_id},
-            )
         updated = conn.execute(
             text(
                 "update documents set status = 'EMBEDDED', error = null, updated_at = now() "
@@ -224,8 +219,16 @@ class IngestHandler:
             ),
             {"id": payload.document_id},
         ).rowcount
-        if updated:
-            enqueue(
+        if not updated:
+            return
+
+        for (chunk_id, _), vec in zip(items, embeddings, strict=True):
+            conn.execute(
+                text("update chunks set embedding = cast(:vec as vector) where id = :id"),
+                {"vec": self._pg_vector(vec), "id": chunk_id},
+            )
+
+        enqueue(
                 conn,
                 make_event(
                     DocumentEmbedded(
