@@ -56,12 +56,17 @@ def client(
 
 def _seed_concept_with_questions(engine: Engine, count: int = 2) -> tuple[UUID, list[UUID]]:
     with engine.begin() as conn:
+        concept_name = f"Concept-{uuid4().hex[:6]}"
         cid = conn.execute(
             text(
                 "insert into concepts (user_id, name, summary) "
-                "values (:u, :n, 'summary') returning id"
+                "values (:u, :n, :summary) returning id"
             ),
-            {"u": USER, "n": f"Concept-{uuid4().hex[:6]}"},
+            {
+                "u": USER,
+                "n": concept_name,
+                "summary": f"{concept_name} appears in the source material for review.",
+            },
         ).scalar_one()
         qids = [
             conn.execute(
