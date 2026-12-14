@@ -66,8 +66,8 @@ def test_nightly_agent_job_executes_and_records_an_outcome_row(clean: None, engi
     with engine.begin() as conn:
         conn.execute(
             text(
-                "insert into questions (user_id, concept_id, prompt, answer) "
-                "values (:u, :c, 'Q', 'A')"
+                "insert into questions (user_id, concept_id, prompt, answer, grounded) "
+                "values (:u, :c, 'Q', 'A', true)"
             ),
             {"u": USER, "c": cid},
         )
@@ -93,7 +93,7 @@ def _attempt(engine: Engine, concept_id: UUID, grade: int) -> None:
         qid = conn.execute(
             text(
                 "insert into questions (user_id, concept_id, prompt, answer) "
-                "values (:u, :c, :p, 'A') returning id"
+                "values (:u, :c, :p, 'A', true) returning id"
             ),
             {"u": USER, "c": concept_id, "p": f"Q{uuid4()}"},
         ).scalar_one()
