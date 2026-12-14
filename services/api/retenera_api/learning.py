@@ -239,13 +239,18 @@ def submit_attempt(body: AttemptIn, request: Request) -> Any:
             raise HTTPException(409, "question already answered in this study session") from exc
         if not inserted:
             existing = conn.execute(
-                text("select question_id, user_id, session_id from attempts where id = :id"),
+                text(
+                    "select question_id, user_id, session_id, grade, latency_ms "
+                    "from attempts where id = :id"
+                ),
                 {"id": attempt_id},
             ).one()
             if (
                 existing.question_id != body.question_id
                 or existing.user_id != cfg.default_user_id
                 or existing.session_id != body.session_id
+                or existing.grade != body.grade
+                or existing.latency_ms != body.latency_ms
             ):
                 raise HTTPException(409, "attempt_id already used for a different attempt")
             return JSONResponse(
