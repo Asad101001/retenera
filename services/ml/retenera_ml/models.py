@@ -10,6 +10,8 @@ from pathlib import Path
 import numpy as np
 from sentence_transformers import CrossEncoder, SentenceTransformer
 
+from retenera_ml.readiness import ModelReadiness
+
 _CACHE = Path(os.environ.get("MODEL_CACHE_DIR", "models_cache"))
 
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
@@ -26,11 +28,17 @@ class Models:
 
 _models: Models | None = None
 _models_lock = threading.Lock()
+_readiness = ModelReadiness()
+
+
+def model_status() -> dict[str, str | bool | None]:
+    """Return a safe snapshot of the model loader state for readiness checks."""
+    return _readiness.snapshot()
 
 
 def models_ready() -> bool:
-    """Return True once all models are loaded in memory."""
-    return _models is not None
+    """Return True only once all models are loaded in memory."""
+    return bool(_readiness.snapshot()["ready"])
 
 
 def load_models() -> Models:
@@ -41,14 +49,21 @@ def load_models() -> Models:
     with _models_lock:
         if _models is not None:
             return _models
-        _CACHE.mkdir(parents=True, exist_ok=True)
-        embedder = SentenceTransformer(EMBED_MODEL, cache_folder=str(_CACHE))
-        reranker = CrossEncoder(
-            RERANK_MODEL, max_length=512, automodel_args={"torch_dtype": "auto"}
-        )
-        nli = CrossEncoder(NLI_MODEL, max_length=512, automodel_args={"torch_dtype": "auto"})
-        _models = Models(embedder=embedder, reranker=reranker, nli=nli)
-        return _models
+        _readiness.mark_loading()
+        try:
+            _CACHE.mkdir(parents=True, exist_ok=True)
+            embedder = SentenceTransformer(EMBED_MODEL, cache_folder=str(_CACHE))
+            reranker = CrossEncoder(
+                RERANK_MODEL, max_length=512, automodel_args={"torch_dtype": "auto"}
+            )
+            nli = CrossEncoder(NLI_MODEL, max_length=512, automodel_args={"torch_dtype": "auto"})
+            loaded = Models(embedder=embedder, reranker=reranker, nli=nli)
+        except Exception as exc:
+            _readiness.mark_failed(exc)
+            raise
+        _models = loaded
+        _readiness.mark_ready()
+        return loaded
 
 
 def embed(texts: list[str]) -> list[list[float]]:

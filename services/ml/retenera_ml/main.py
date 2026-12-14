@@ -8,17 +8,25 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from retenera_ml.models import embed, entail, load_models, models_ready, rerank
+from retenera_ml.models import embed, entail, load_models, model_status, rerank
 
 log = logging.getLogger("retenera.ml")
+
+
+def _load_models_in_background() -> None:
+    try:
+        load_models()
+    except Exception:
+        log.exception("Background ML model loading failed")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     log.info("Starting background ML model loader...")
-    threading.Thread(target=load_models, name="ml-model-loader", daemon=True).start()
+    threading.Thread(target=_load_models_in_background, name="ml-model-loader", daemon=True).start()
     yield
 
 
@@ -71,5 +79,23 @@ def entail_endpoint(req: EntailRequest) -> EntailResponse:
 
 
 @app.get("/health")
-def health() -> dict[str, object]:
-    return {"status": "ok", "models_ready": models_ready()}
+def health() -> dict[str, str]:
+    """Liveness only: the process can answer HTTP requests."""
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready() -> JSONResponse:
+    """Readiness: all embedding, reranking, and entailment models are loaded."""
+    state = model_status()
+    if state["ready"]:
+        return JSONResponse({"status": "ready", "models_ready": True, "model_state": "ready"})
+    return JSONResponse(
+        {
+            "status": "not_ready",
+            "models_ready": False,
+            "model_state": state["state"],
+            "model_error": state["error"],
+        },
+        status_code=503,
+    )

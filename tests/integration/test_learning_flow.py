@@ -113,6 +113,13 @@ def _tick(client: TestClient, name: str, key: str) -> Any:
     return client.post(f"/internal/ticks/{name}", json={"key": key}, headers=_internal())
 
 
+def test_api_readiness_reports_database_and_redis_health(client: TestClient) -> None:
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json()["postgres"] == "ok"
+    assert response.json()["redis"] == "ok"
+
+
 def test_new_questions_are_offered_up_to_the_new_card_limit(
     client: TestClient, engine: Engine
 ) -> None:
@@ -145,6 +152,8 @@ def test_unverified_questions_are_excluded_from_reviews_and_counts(
     assert str(unverified) not in {item["question_id"] for item in due}
     assert client.get("/summary").json()["new_available"] == 2
     assert _answer(client, unverified, 5).status_code == 404
+    visible_questions = client.get(f"/concepts/{concept_id}/questions").json()
+    assert {item["id"] for item in visible_questions} == {str(first), str(second)}
 
 
 def test_attempt_updates_schedule_and_mastery_through_the_learner(

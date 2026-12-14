@@ -98,6 +98,10 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml up -d --build
 
 Open the application through Traefik at [http://localhost:8080](http://localhost:8080). The n8n editor is at [http://localhost:5678](http://localhost:5678), and the MinIO console is at [http://localhost:9001](http://localhost:9001). These Compose ports are bound to loopback by default.
 
+The ML service exposes `/health` for process liveness and `/ready` for model readiness. First startup may take several minutes while embedding, reranking, and NLI weights are loaded or downloaded. Compose waits for ML readiness before starting the ingestion, analysis, and agent workers; a `503` from `http://localhost:8001/ready` while the model state is `loading` is expected.
+
+The API likewise exposes `/health` for process liveness and `/ready` for PostgreSQL, Redis, and blob-store readiness. Compose waits for API readiness before starting Traefik, so the gateway does not route traffic to an API whose dependencies are unavailable.
+
 Verify locally without Docker (Python 3.12 and uv required).
 
 **Windows PowerShell:**

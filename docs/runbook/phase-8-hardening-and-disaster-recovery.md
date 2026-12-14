@@ -88,16 +88,26 @@ Analysis events remain retryable and may eventually be dead-lettered; agent gene
 falls back to a cloze copied from a source sentence when it can do so safely, otherwise
 it creates no card.
 
-Check ML readiness with the local ML service health endpoint:
+The ML service exposes separate liveness and readiness checks. `/health` only confirms
+that the HTTP process is alive; it can return 200 while model downloads are still running.
+Use `/ready` to confirm that all three models (embedding, reranking, and NLI) are loaded:
 
 ```powershell
-Invoke-RestMethod http://localhost:8001/health
+Invoke-RestMethod http://localhost:8001/ready
 ```
 
-The response should report `models_ready: true`. The NLI model is loaded by the ML
-service alongside its embedding and reranking models and can be CPU- and memory-intensive
-on first startup. Restore ML service health before replaying analysis events from the DLQ.
+A 503 response with `model_state: loading` is expected during first startup. A 503
+response with `model_state: failed` reports the exception class in `model_error`; inspect
+the ML container logs and restart the service after resolving the underlying issue. Compose
+waits for readiness before starting ingestion, analysis, and agent workers. The NLI model
+can be CPU- and memory-intensive on first startup. Restore ML readiness before replaying
+analysis events from the DLQ.
 Do not manually set `questions.grounded = true` to bypass failed verification.
+
+The agent planner only proposes concept reviews when at least one grounded question exists.
+Its review action advances due dates only for grounded questions, including when an older queued
+action is executed. Concepts with no grounded questions remain eligible for quiz regeneration;
+legacy ungrounded cards are not treated as existing review coverage.
 
 ## 5. Backup & Restore Drill
 
