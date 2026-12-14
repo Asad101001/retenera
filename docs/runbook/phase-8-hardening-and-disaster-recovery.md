@@ -71,7 +71,27 @@ original Redis DLQ event and its payload, confirm the matching document stage, a
 repair only the records whose provenance is clear. Back up the database before any
 manual repair.
 
-## 4. Backup & Restore Drill
+## 4. Grounded question verification
+
+LLM-authored question answers are checked twice before being stored as grounded:
+source-overlap validation and local NLI entailment against the source passage together
+with the proposed question. A failed or unavailable verifier does not approve the card.
+Analysis events remain retryable and may eventually be dead-lettered; agent generation
+falls back to a cloze copied from a source sentence when it can do so safely, otherwise
+it creates no card.
+
+Check ML readiness with the local ML service health endpoint:
+
+```powershell
+Invoke-RestMethod http://localhost:8001/health
+```
+
+The response should report `models_ready: true`. The NLI model is loaded by the ML
+service alongside its embedding and reranking models and can be CPU- and memory-intensive
+on first startup. Restore ML service health before replaying analysis events from the DLQ.
+Do not manually set `questions.grounded = true` to bypass failed verification.
+
+## 5. Backup & Restore Drill
 
 Create and verify a consistent `pg_dump`:
 
@@ -86,7 +106,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml exec -T postg
   pg_restore -U retenera -d retenera --clean --if-exists < backups/retenera_YYYYMMDD_HHMMSS.dump
 ```
 
-## 5. Chaos & Load Testing
+## 6. Chaos & Load Testing
 
 Start the hardening profile (`pgbouncer` + `toxiproxy`):
 
