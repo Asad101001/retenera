@@ -157,7 +157,7 @@ class AnalysisHandler:
                     )
                     question_count += 1
 
-        for (prev_id, chunk_id, _), (next_id, _, next_prereq) in zip(
+        for (prev_id, _, _), (next_id, next_chunk_id, next_prereq) in zip(
             concept_chunks, concept_chunks[1:], strict=False
         ):
             if prev_id == next_id:
@@ -177,7 +177,7 @@ class AnalysisHandler:
                     "a": prev_id,
                     "b": next_id,
                     "rel": relation,
-                    "chunk_id": chunk_id,
+                    "chunk_id": next_chunk_id,
                     "conf": confidence,
                 },
             )
