@@ -401,8 +401,10 @@ def plan_run(
     run_id = uuid4()
     observation = conn.execute(
         text(
-            "select (select count(*) from question_schedule where user_id = :u "
-            "and due_at <= :now) as due, "
+            "select (select count(*) from question_schedule s "
+            "join questions q on q.id = s.question_id "
+            "where s.user_id = :u and q.user_id = :u and q.grounded is true "
+            "and s.due_at <= :now) as due, "
             "(select count(*) from concepts where user_id = :u) as concepts, "
             "(select count(*) from proposed_actions where user_id = :u "
             "and status = 'proposed' and tier = 1) as pending_approvals"
