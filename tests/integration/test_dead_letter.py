@@ -227,3 +227,27 @@ def test_dlq_write_is_idempotent_and_replay_clears_source_mapping(
     assert replay_dlq(redis_client, "events.document") == 1
     assert redis_client.xlen("events.document") == 1
     assert redis_client.hlen("dlq.events.document:source_ids") == 0
+
+
+def test_dlq_replay_moves_entry_and_clears_mapping_atomically(
+    clean: None, redis_client: "redis_lib.Redis[str]"
+) -> None:
+    redis_client.xadd(
+        "dlq.events.document",
+        {
+            "event": '{"id":"atomic-replay"}',
+            "dlq_error": "temporary outage",
+            "dlq_attempts": "3",
+            "dlq_source_id": "1710000000000-1",
+        },
+    )
+    redis_client.hset(
+        "dlq.events.document:source_ids", "1710000000000-1", "1710000000001-0"
+    )
+
+    assert replay_dlq(redis_client, "events.document") == 1
+    assert redis_client.xlen("dlq.events.document") == 0
+    assert redis_client.xlen("events.document") == 1
+    assert redis_client.hlen("dlq.events.document:source_ids") == 0
+    replayed = redis_client.xrange("events.document")[0][1]
+    assert replayed == {"event": '{"id":"atomic-replay"}'}
