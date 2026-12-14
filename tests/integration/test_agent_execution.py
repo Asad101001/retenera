@@ -159,3 +159,72 @@ def test_final_attempt_expired_lease_is_marked_failed_not_stuck(
         assert job_row.status == "failed"
         assert "final permitted attempt" in str(job_row.last_error)
         assert run_status == "failed"
+
+
+def test_tier1_approval_endpoints_require_internal_token(
+    clean: None,
+    engine: Engine,
+    redis_client: object,
+    blobstore: FilesystemBlobStore,
+) -> None:
+    with engine.begin() as conn:
+        run_id = conn.execute(
+            text(
+                "insert into agent_runs (user_id, mode, status, idempotency_key) "
+                "values (:u, 'proactive', 'awaiting_approval', 'auth-approval-run') returning id"
+            ),
+            {"u": DEFAULT_USER},
+        ).scalar_one()
+        action_id = conn.execute(
+            text(
+                "insert into proposed_actions "
+                "(run_id, user_id, candidate_key, action_type, payload, tier, status, idempotency_key) "
+                "values (:r, :u, 'session:auth', 'schedule_session', '{}'::jsonb, "
+                "1, 'proposed', 'auth-approval-action') returning id"
+            ),
+            {"r": run_id, "u": DEFAULT_USER},
+        ).scalar_one()
+
+    app = create_app(
+        engine=engine,
+        redis_client=redis_client,  # type: ignore[arg-type]
+        blobstore=blobstore,
+        settings=Settings(default_user_id=DEFAULT_USER, internal_api_token="test-internal-token"),
+    )
+    headers = {"x-retenera-internal-token": "test-internal-token"}
+    with TestClient(app) as client:
+        assert client.get("/agent/approvals").status_code == 401
+        assert client.get(
+            "/agent/approvals", headers={"x-retenera-internal-token": "wrong"}
+        ).status_code == 401
+        pending = client.get("/agent/approvals", headers=headers)
+        assert pending.status_code == 200
+        assert any(item["id"] == str(action_id) for item in pending.json())
+
+        denied = client.post(
+            f"/agent/actions/{action_id}/decision", json={"decision": "approve"}
+        )
+        assert denied.status_code == 401
+        approved = client.post(
+            f"/agent/actions/{action_id}/decision",
+            json={"decision": "approve"},
+            headers=headers,
+        )
+        assert approved.status_code == 200
+        assert approved.json()["status"] == "approved"
+
+
+def test_tier1_approval_endpoints_fail_closed_without_configured_token(
+    clean: None,
+    engine: Engine,
+    redis_client: object,
+    blobstore: FilesystemBlobStore,
+) -> None:
+    app = create_app(
+        engine=engine,
+        redis_client=redis_client,  # type: ignore[arg-type]
+        blobstore=blobstore,
+        settings=Settings(default_user_id=DEFAULT_USER, internal_api_token=""),
+    )
+    with TestClient(app) as client:
+        assert client.get("/agent/approvals").status_code == 503
