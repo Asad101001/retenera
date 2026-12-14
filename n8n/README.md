@@ -31,7 +31,7 @@ Repeat for `w2_nightly_tick.json` through `w7_weekly_retro.json`. After import, 
 | W1 Doc Ready | Notify after durable document-extracted webhook delivery | `N8N_DOC_READY_WEBHOOK_URL=http://n8n:5678/webhook/doc-ready`, `N8N_HMAC_SECRET`, `NTFY_URL` |
 | W2 Nightly Tick | Run the nightly learner tick | `INTERNAL_API_TOKEN` |
 | W3 Reminder Dispatch | Generate and send pending reminders | `INTERNAL_API_TOKEN`, `NTFY_URL` |
-| W4 Agent Approvals | Notify about pending Tier 1 approvals and forward decisions | `NTFY_URL`; review callback access before exposing n8n |
+| W4 Agent Approvals | Notify about pending Tier 1 approvals and forward decisions | `INTERNAL_API_TOKEN`, `NTFY_URL`; callback must send the internal-token header |
 | W5 Daily Digest | Send the daily study digest | `NTFY_URL` |
 | W6 Capture Feed | Accept captured text and forward it to Retenera | Keep the webhook endpoint private or put authenticated ingress in front of it |
 | W7 Weekly Retrospective | Send weekly learning metrics | `NTFY_URL` |
