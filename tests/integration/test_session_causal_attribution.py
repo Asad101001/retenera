@@ -488,3 +488,35 @@ def test_legacy_completed_session_falls_back_to_latest_fully_answered_attempt(
     assert outcome["measured_at"] is not None
     assert outcome["attribution_type"] == "session_completed"
     assert outcome["attributed_attempt_id"] == final
+
+
+def test_attempt_idempotency_rejects_changed_grade_or_latency(
+    client: TestClient, engine: Engine
+) -> None:
+    _, (question_id,) = _seed_concept_with_questions(engine, 1)
+    attempt_id = uuid4()
+    payload = {
+        "attempt_id": str(attempt_id),
+        "question_id": str(question_id),
+        "grade": 4,
+        "latency_ms": 1200,
+    }
+    first = client.post("/attempts", json=payload)
+    assert first.status_code == 202
+    assert first.json()["duplicate"] is False
+
+    duplicate = client.post("/attempts", json=payload)
+    assert duplicate.status_code == 200
+    assert duplicate.json()["duplicate"] is True
+
+    changed_grade = client.post("/attempts", json={**payload, "grade": 5})
+    assert changed_grade.status_code == 409
+
+    changed_latency = client.post("/attempts", json={**payload, "latency_ms": 1800})
+    assert changed_latency.status_code == 409
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("select count(*) from attempts where id = :id"), {"id": attempt_id}
+        ).scalar_one()
+    assert rows == 1
