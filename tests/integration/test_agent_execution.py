@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from retenera_agent.worker import AgentWorker
+from retenera_agent.worker import AgentWorker, ClaimedJob, LeaseLostError
 from retenera_api.main import create_app
 from retenera_core.blobstore import FilesystemBlobStore
 from retenera_core.config import Settings
@@ -230,3 +231,83 @@ def test_tier1_approval_endpoints_fail_closed_without_configured_token(
     )
     with TestClient(app) as client:
         assert client.get("/agent/approvals").status_code == 503
+
+
+def test_expired_lease_cannot_commit_even_before_reclaim(
+    clean: None, engine: Engine
+) -> None:
+    """An expired owner is fenced even if no replacement worker has claimed the job."""
+    from uuid import uuid4
+
+    with engine.begin() as conn:
+        concept_id = conn.execute(
+            text(
+                "insert into concepts (user_id, name, summary) "
+                "values (:u, 'Lease fencing', 'Expired leases cannot commit') returning id"
+            ),
+            {"u": DEFAULT_USER},
+        ).scalar_one()
+        run_id = conn.execute(
+            text(
+                "insert into agent_runs (user_id, mode, status, idempotency_key) "
+                "values (:u, 'proactive', 'running', :key) returning id"
+            ),
+            {"u": DEFAULT_USER, "key": f"expired-owner-{uuid4()}"},
+        ).scalar_one()
+        action_id = conn.execute(
+            text(
+                "insert into proposed_actions "
+                "(run_id, user_id, candidate_key, action_type, payload, tier, status, "
+                "idempotency_key) "
+                "values (:r, :u, 'review:lease', 'review_concept', "
+                "cast(:p as jsonb), 0, 'approved', :key) returning id"
+            ),
+            {
+                "r": run_id,
+                "u": DEFAULT_USER,
+                "p": f'{{"concept_id": "{concept_id}"}}',
+                "key": f"expired-action-{uuid4()}",
+            },
+        ).scalar_one()
+        job_id = conn.execute(
+            text(
+                "insert into agent_jobs "
+                "(action_id, run_id, user_id, action_type, payload, status, attempts, "
+                "lease_owner, lease_token, lease_expires_at) "
+                "values (:a, :r, :u, 'review_concept', cast(:p as jsonb), "
+                "'running', 1, 'stale-worker', :token, now() - interval '1 second') "
+                "returning id"
+            ),
+            {
+                "a": action_id,
+                "r": run_id,
+                "u": DEFAULT_USER,
+                "p": f'{{"concept_id": "{concept_id}"}}',
+                "token": uuid4(),
+            },
+        ).scalar_one()
+        lease_token = conn.execute(
+            text("select lease_token from agent_jobs where id = :id"), {"id": job_id}
+        ).scalar_one()
+
+    job = ClaimedJob(
+        id=job_id,
+        action_id=action_id,
+        run_id=run_id,
+        user_id=DEFAULT_USER,
+        action_type="review_concept",
+        payload={"concept_id": str(concept_id)},
+        attempts=1,
+        max_attempts=3,
+        lease_token=lease_token,
+    )
+    worker = AgentWorker(engine, worker_id="stale-worker")
+    with engine.begin() as conn, pytest.raises(LeaseLostError):
+        worker._mark_completed(conn, job, {"action": "review_concept"})
+    with engine.connect() as conn:
+        assert conn.execute(
+            text("select status from agent_jobs where id = :id"), {"id": job_id}
+        ).scalar_one() == "running"
+        assert conn.execute(
+            text("select status from proposed_actions where id = :id"), {"id": action_id}
+        ).scalar_one() == "approved"

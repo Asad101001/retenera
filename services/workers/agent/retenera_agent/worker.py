@@ -225,6 +225,7 @@ class AgentWorker:
                     text(
                         "select 1 from agent_jobs "
                         "where id = :id and status = 'running' and lease_token = :tok "
+                        "and lease_expires_at > now() "
                         "for update"
                     ),
                     {"id": job.id, "tok": job.lease_token},
@@ -264,7 +265,8 @@ class AgentWorker:
                 "update agent_jobs set status = 'completed', result = cast(:res as jsonb), "
                 "lease_owner = null, lease_expires_at = null, lease_token = null, "
                 "updated_at = now() "
-                "where id = :id and status = 'running' and lease_token = :tok"
+                "where id = :id and status = 'running' and lease_token = :tok "
+                "and lease_expires_at > now()"
             ),
             {"res": json.dumps(result), "id": job.id, "tok": job.lease_token},
         ).rowcount
