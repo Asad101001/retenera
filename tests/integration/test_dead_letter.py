@@ -8,9 +8,9 @@ from sqlalchemy import Connection, Engine, text
 import retenera_ingest.handler as ingest_handler
 from retenera_core.dlq import replay_dlq, send_to_dlq
 from retenera_core.events import DocumentChunked, Event, make_event
-from retenera_ingest.handler import IngestHandler
 from retenera_core.outbox import enqueue
 from retenera_core.streams import DeadLetter, StreamConsumer
+from retenera_ingest.handler import IngestHandler
 from retenera_relay.relay import Relay
 
 USER = UUID("00000000-0000-0000-0000-000000000001")
