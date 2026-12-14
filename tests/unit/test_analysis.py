@@ -6,7 +6,6 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 
-import retenera_analysis.extractor as extractor
 from retenera_analysis.extractor import (
     LLMExtractionError,
     extract_deterministic,
@@ -18,7 +17,7 @@ from retenera_core.llm import LLMResponse, LLMUnavailableError
 
 @pytest.fixture(autouse=True)
 def _allow_semantically_grounded_test_answers(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(extractor, "_ml_entailment_score", lambda *_: 0.95)
+    monkeypatch.setattr("retenera_analysis.extractor._ml_entailment_score", lambda *_: 0.95)
 
 
 def test_extract_deterministic_produces_concepts_and_questions() -> None:
@@ -291,7 +290,7 @@ def test_llm_answer_below_entailment_threshold_is_not_marked_grounded(
         "question_prompt": "What does Pipelining let the sender do?",
         "question_answer": "Transmit many segments before an ACK.",
     }
-    monkeypatch.setattr(extractor, "_ml_entailment_score", lambda *_: 0.2)
+    monkeypatch.setattr("retenera_analysis.extractor._ml_entailment_score", lambda *_: 0.2)
     assert extract_with_llm(_PASSAGE, _gateway(json.dumps([item]))) == []
 
 
@@ -308,6 +307,6 @@ def test_llm_extraction_fails_closed_when_nli_service_is_unavailable(
     def unavailable(*_: object) -> float:
         raise httpx.ConnectError("ML service offline")
 
-    monkeypatch.setattr(extractor, "_ml_entailment_score", unavailable)
+    monkeypatch.setattr("retenera_analysis.extractor._ml_entailment_score", unavailable)
     with pytest.raises(LLMExtractionError, match="semantically verified"):
         extract_with_llm(_PASSAGE, _gateway(json.dumps([item])))
