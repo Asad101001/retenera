@@ -187,7 +187,11 @@ def due_questions(
 
 def count_due(conn: Connection, user_id: UUID, now: datetime) -> tuple[int, int]:
     overdue = conn.execute(
-        text("select count(*) from question_schedule s join questions q on q.id = s.question_id where s.user_id = :u and s.due_at <= :now and q.grounded is true"),
+        text(
+            "select count(*) from question_schedule s "
+            "join questions q on q.id = s.question_id "
+            "where s.user_id = :u and s.due_at <= :now and q.grounded is true"
+        ),
         {"u": user_id, "now": now},
     ).scalar_one()
     new = conn.execute(
