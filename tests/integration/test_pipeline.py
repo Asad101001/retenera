@@ -529,7 +529,7 @@ def test_malformed_llm_output_remains_pending_and_retries(
         )
 
 
-def test_prerequisite_edge_evidence_uses_chunk_with_prerequisite_cue(
+def test_analysis_does_not_infer_edges_from_adjacent_concepts_or_generic_cues(
     clean: None, engine: Engine
 ) -> None:
     from uuid import UUID, uuid4
@@ -559,18 +559,14 @@ def test_prerequisite_edge_evidence_uses_chunk_with_prerequisite_cue(
                 "key": f"raw/{document_id}",
             },
         )
-        first_chunk_id = conn.execute(
-            text(
-                "insert into chunks (document_id, seq, text) values (:doc, 0, :body) returning id"
-            ),
+        conn.execute(
+            text("insert into chunks (document_id, seq, text) values (:doc, 0, :body)"),
             {"doc": document_id, "body": first_text},
-        ).scalar_one()
-        second_chunk_id = conn.execute(
-            text(
-                "insert into chunks (document_id, seq, text) values (:doc, 1, :body) returning id"
-            ),
+        )
+        conn.execute(
+            text("insert into chunks (document_id, seq, text) values (:doc, 1, :body)"),
             {"doc": document_id, "body": second_text},
-        ).scalar_one()
+        )
 
     class _Gateway:
         providers = [object()]
@@ -604,16 +600,8 @@ def test_prerequisite_edge_evidence_uses_chunk_with_prerequisite_cue(
         handler.commit_document_embedded(conn, event, inferred)
 
     with engine.connect() as conn:
-        edge = conn.execute(
-            text(
-                "select relation, evidence_chunk_id from concept_edges "
-                "where user_id = :u and from_concept_id = "
-                "(select id from concepts where user_id = :u and name = 'TCP') "
-                "and to_concept_id = "
-                "(select id from concepts where user_id = :u and name = 'Sequence Numbers')"
-            ),
+        edge_count = conn.execute(
+            text("select count(*) from concept_edges where user_id = :u"),
             {"u": user_id},
-        ).one()
-    assert edge.relation == "prerequisite"
-    assert edge.evidence_chunk_id == second_chunk_id
-    assert edge.evidence_chunk_id != first_chunk_id
+        ).scalar_one()
+    assert edge_count == 0
