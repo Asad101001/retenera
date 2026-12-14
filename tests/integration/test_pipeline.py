@@ -362,7 +362,10 @@ def test_full_phase2_pipeline_uploaded_to_embedded(
 
 
 def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
-    clean: None, engine: Engine, redis_client: "redis_lib.Redis[str]"
+    clean: None,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from uuid import UUID, uuid4
 
