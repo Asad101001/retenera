@@ -27,6 +27,11 @@ The values in `.env.example` are development defaults, not production secrets. R
 
 The current application scope is one configured owner. Multi-user isolation, public deployment, and production secret management are not claimed as implemented. Only questions marked as grounded are offered for review or counted as available; unverified legacy cards remain hidden until they are regenerated or independently verified. Both document analysis and agent quiz generation require source-overlap checks and local NLI entailment for LLM-authored answers. Agent generation can fall back to a source-sentence cloze; if semantic verification is unavailable and no valid cloze exists, it abstains instead of storing an unchecked card.
 
+Legacy study sessions may still reference unverified questions. The session queue
+returns HTTP 409 for these sessions rather than hiding an item and making completion
+impossible. Cancel the affected session with `POST /agent/sessions/{session_id}/cancel`
+and create a new session; do not manually mark the old question as grounded.
+
 ## How the pipeline fits together
 
 ```mermaid
