@@ -12,10 +12,44 @@
 Collecting knowledge is not the same as retaining it. **Retenera** bridges ingestion and retention through a disciplined, event-driven architecture:
 
 1. **LLM Last**: Deterministic code handles extraction, chunking, hybrid retrieval, SM-2 scheduling, and candidate generation. LLMs only assist with concept/quiz authoring. If a provider is configured but unavailable, analysis events are retried and then dead-lettered rather than storing low-quality output; deterministic extraction is used only when no provider is configured.
-2. **Degrade, Do Not Die**: Search, ingestion, scheduling, and tracking work with zero LLM access; retrieval falls back to Postgres full-text search if the ML service is unreachable.
+2. **No hosted LLM required for core flows**: PDF extraction, chunking, local embeddings, search, and review scheduling do not require a Groq or Gemini key. The local ML service is still used for embeddings and reranking; retrieval can fall back to Postgres full-text search if that service is unavailable.
 3. **Closed Action Space**: The agent only proposes and executes typed actions (`review_concept`, `generate_quiz`, `schedule_session`, `request_material`) with Tier 0 (pre-authorized) and Tier 1 (human approval) gating.
-4. **Events as Source of Truth**: State transitions and outbox events share an ACID transaction; Redis Streams consumer groups provide at-least-once delivery with `processed_events` idempotency and dead-letter replay.
+4. **Events as Source of Truth**: State transitions and outbox events share an ACID transaction; Redis Streams consumer groups provide at-least-once delivery with `processed_events` idempotency. Dead-letter records retain the failed ingestion event type so replay resumes only the matching document stage.
 5. **Single-User Scope (Current)**: Queries and jobs currently scope by a configured `DEFAULT_USER_ID` (no multi-user authentication layer yet). Webhook ingestion fails closed unless `N8N_HMAC_SECRET` is configured.
+
+---
+
+---
+
+## Project status and boundaries
+
+Retenera is an actively hardened, single-user engineering project—not a production-ready multi-tenant service. The current API does not provide a complete user authentication and authorization layer. Keep the default Compose deployment on a trusted local machine; do not expose its ports directly to the internet.
+
+The values in `.env.example` are development defaults, not production secrets. Replace them before sharing a machine or enabling integrations. Configure `GROQ_API_KEY` or `GEMINI_API_KEY` only when you want hosted LLM-backed concept and question authoring. The local ML service downloads model weights on first start and can be CPU- and disk-intensive.
+
+The current application scope is one configured owner. Multi-user isolation, public deployment, and production secret management are not claimed as implemented.
+
+## How the pipeline fits together
+
+```mermaid
+flowchart LR
+    A[PDF upload] --> B[PostgreSQL + MinIO]
+    B --> C[Transactional outbox]
+    C --> D[Relay]
+    D --> E[Redis Streams]
+    E --> F[Ingest worker]
+    F --> G[Local ML service]
+    F --> H[Chunks + embeddings]
+    H --> I[Analysis worker]
+    I --> J[Concepts + grounded questions]
+    J --> K[Learning API + learner worker]
+    K --> L[Reviews + mastery]
+    L --> M[Bounded agent planner]
+```
+
+Document ingestion moves through `UPLOADED → EXTRACTED → CHUNKED → EMBEDDED`. A dead-lettered document records `dlq_event_type` (`document.uploaded`, `document.extracted`, or `document.chunked`). This stage marker is required: a replay may resume only the stage that actually failed, and stale events cannot move a later-stage document backwards. See the ingestion recovery section in the [operations runbook](docs/runbook/phase-8-hardening-and-disaster-recovery.md).
+
+Redis delivery is **at least once**, not exactly once. Consumers use a processed-event record and guarded database transitions to make repeated delivery safe. External side effects may still be repeated when a process fails between the external action and its database acknowledgement; use the supplied idempotency keys where supported.
 
 ---
 
@@ -51,11 +85,16 @@ Collecting knowledge is not the same as retaining it. **Retenera** bridges inges
 
 ## Quickstart
 
+1. Copy the development environment file.
+2. Change the development credentials and secrets in `.env`, especially `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`, `INTERNAL_API_TOKEN`, and `N8N_ENCRYPTION_KEY`.
+3. Set `N8N_HMAC_SECRET` when using the n8n webhook integration. Hosted LLM keys are optional.
+
 ```bash
 cp .env.example .env
-# Set INTERNAL_API_TOKEN, N8N_ENCRYPTION_KEY, N8N_HMAC_SECRET (and optional GROQ_API_KEY / GEMINI_API_KEY)
 docker compose --env-file .env -f infra/compose/docker-compose.yml up -d --build --wait
 ```
+
+Open the application through Traefik at [http://localhost:8080](http://localhost:8080). The n8n editor is at [http://localhost:5678](http://localhost:5678), and the MinIO console is at [http://localhost:9001](http://localhost:9001). These Compose ports are bound to loopback by default.
 
 Verify locally without Docker (Python 3.12 and uv required).
 
@@ -100,5 +139,16 @@ The integration test fixture migrates the dedicated `retenera_test` database to 
 ```powershell
 docker compose --env-file .env -f infra/compose/docker-compose.yml stop postgres redis
 ```
+
+### Inspect and replay dead-lettered events
+
+Use a dry run before replaying messages. The command reads Redis using the `REDIS_URL` from your environment:
+
+```powershell
+uv run python scripts/replay_dlq.py --stream events.document --dry-run
+uv run python scripts/replay_dlq.py --stream events.document --batch 20
+```
+
+Replay returns messages to the original stream; the matching worker must be running. For ingestion events, the database stage marker must match the event being replayed. Legacy `DLQ` rows created before migration `0015` have no reliable stage marker and are intentionally not guessed during replay. Inspect those records and their original DLQ payload before manually repairing them.
 
 See [Phase 8 Hardening & DR Runbook](docs/runbook/phase-8-hardening-and-disaster-recovery.md) for migration preflight, chaos, load testing, and backup/restore procedures.
