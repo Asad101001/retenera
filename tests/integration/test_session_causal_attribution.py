@@ -291,6 +291,17 @@ def test_generate_quiz_attribution_requires_attempting_generated_question(
             payload={"concept_id": str(cid)},
         )
     generated_q = UUID(res["question_id"])
+    with engine.connect() as conn:
+        grounded_row = conn.execute(
+            text(
+                "select grounded, grounding_detail, prompt, answer from questions where id = :q"
+            ),
+            {"q": generated_q},
+        ).one()
+    assert grounded_row.grounded is True
+    assert grounded_row.grounding_detail.startswith("deterministic_cloze:")
+    assert "_____" in grounded_row.prompt
+    assert grounded_row.answer == "Concept" or grounded_row.answer.startswith("Concept-")
     base = datetime.now(UTC)
 
     # 1. Answering the pre-existing question must NOT credit generate_quiz
