@@ -3,6 +3,7 @@
 import json
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 
 import retenera_analysis.extractor as extractor
@@ -306,8 +307,6 @@ def test_llm_extraction_fails_closed_when_nli_service_is_unavailable(
 
     def unavailable(*_: object) -> float:
         raise httpx.ConnectError("ML service offline")
-
-    import httpx
 
     monkeypatch.setattr(extractor, "_ml_entailment_score", unavailable)
     with pytest.raises(LLMExtractionError, match="semantically verified"):
