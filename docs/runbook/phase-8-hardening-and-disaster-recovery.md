@@ -104,6 +104,11 @@ can be CPU- and memory-intensive on first startup. Restore ML readiness before r
 analysis events from the DLQ.
 Do not manually set `questions.grounded = true` to bypass failed verification.
 
+The agent planner only proposes concept reviews when at least one grounded question exists.
+Its review action advances due dates only for grounded questions, including when an older queued
+action is executed. Concepts with no grounded questions remain eligible for quiz regeneration;
+legacy ungrounded cards are not treated as existing review coverage.
+
 ## 5. Backup & Restore Drill
 
 Create and verify a consistent `pg_dump`:
