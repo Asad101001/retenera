@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 import redis as redis_lib
@@ -164,6 +165,50 @@ def test_crash_before_ack_is_recovered_by_reclaim(
     assert worker.pending_count() == 0
     outbox_sql = "select count(*) from outbox where event_type = 'document.extracted'"
     assert _scalar(engine, outbox_sql) == 1
+
+
+def test_stale_stage_failure_cannot_regress_advanced_document(
+    clean: None,
+    client: TestClient,
+    engine: Engine,
+    lecture_pdf: bytes,
+    blobstore: FilesystemBlobStore,
+) -> None:
+    doc_id = _upload(client, lecture_pdf).json()["id"]
+    with engine.begin() as conn:
+        conn.execute(
+            text("update documents set status = 'CHUNKED' where id = :id"),
+            {"id": doc_id},
+        )
+
+    handler = IngestHandler(blobstore)
+    event = make_event(
+        DocumentEmbedded(document_id=UUID(doc_id), chunk_count=1),
+        user_id=UUID("00000000-0000-0000-0000-000000000001"),
+    )
+    with engine.begin() as conn:
+        handler._fail(
+            conn,
+            event,
+            UUID(doc_id),
+            "late extraction error",
+            stage="extract",
+            expected_status="UPLOADED",
+        )
+
+    with engine.connect() as conn:
+        status = conn.execute(
+            text("select status from documents where id = :id"), {"id": doc_id}
+        ).scalar_one()
+        failures = conn.execute(
+            text(
+                "select count(*) from outbox where event_type = 'document.failed' "
+                "and payload->>'document_id' = :id"
+            ),
+            {"id": doc_id},
+        ).scalar_one()
+    assert status == "CHUNKED"
+    assert failures == 0
 
 
 def test_unreadable_document_fails_permanently_and_is_acked(
