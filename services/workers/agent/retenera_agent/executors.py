@@ -41,7 +41,7 @@ def _deterministic_cloze(
     concept_name: str, context: str
 ) -> tuple[str, str, str] | None:
     """Build a question by blanking the exact concept name in a source sentence."""
-    pattern = re.compile(rf"(?<!\\w){re.escape(concept_name)}(?!\\w)", re.IGNORECASE)
+    pattern = re.compile(rf"(?<!\w){re.escape(concept_name)}(?!\w)", re.IGNORECASE)
     sentences = re.split(r"(?<=[.!?])\s+", context)
     candidates = [
         sentence.strip()
