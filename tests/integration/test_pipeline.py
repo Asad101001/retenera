@@ -422,9 +422,7 @@ def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
                 ),
             )
 
-    monkeypatch.setattr(
-        "retenera_analysis.extractor._ml_entailment_score", lambda *_: 0.95
-    )
+    monkeypatch.setattr("retenera_analysis.extractor._ml_entailment_score", lambda *_: 0.95)
     handler = AnalysisHandler(gateway=_Gateway())  # type: ignore[arg-type]
     consumer = StreamConsumer(
         redis_client=redis_client,
