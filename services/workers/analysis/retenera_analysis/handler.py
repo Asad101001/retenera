@@ -11,7 +11,6 @@ from retenera_analysis.extractor import (
     ExtractedConcept,
     canonical_concept_key,
     extract_with_llm,
-    has_prerequisite_cue,
 )
 from retenera_core.events import (
     DocumentEmbedded,
@@ -43,7 +42,7 @@ class PreparedAnalysis:
 @dataclass(frozen=True)
 class InferredAnalysis:
     prepared: PreparedAnalysis
-    chunks: tuple[tuple[UUID, bool, list[ExtractedConcept]], ...]
+    chunks: tuple[tuple[UUID, list[ExtractedConcept]], ...]
 
 
 class AnalysisHandler:
@@ -81,14 +80,14 @@ class AnalysisHandler:
         """Call the configured LLM without holding a PostgreSQL connection."""
         if prepared is None:
             return None
-        extracted_chunks: list[tuple[UUID, bool, list[ExtractedConcept]]] = []
+        extracted_chunks: list[tuple[UUID, list[ExtractedConcept]]] = []
         for chunk in prepared.chunks:
             extracted = extract_with_llm(
                 chunk.text,
                 self.gateway,
                 document_id=str(prepared.document_id),
             )
-            extracted_chunks.append((chunk.id, has_prerequisite_cue(chunk.text), extracted))
+            extracted_chunks.append((chunk.id, extracted))
         return InferredAnalysis(prepared=prepared, chunks=tuple(extracted_chunks))
 
     def commit_document_embedded(
@@ -99,10 +98,9 @@ class AnalysisHandler:
             return
         prepared = inferred.prepared
         seen_concepts = dict(prepared.existing_concepts)
-        concept_chunks: list[tuple[UUID, UUID, bool]] = []
         question_count = 0
 
-        for chunk_id, prereq_cue, extracted in inferred.chunks:
+        for chunk_id, extracted in inferred.chunks:
             for item in extracted:
                 key = canonical_concept_key(item.name)
                 if not key:
@@ -127,7 +125,6 @@ class AnalysisHandler:
                         },
                     ).scalar_one()
                     seen_concepts[key] = (cid, item.name)
-                concept_chunks.append((cid, chunk_id, prereq_cue))
                 existing_q = conn.execute(
                     text(
                         "select 1 from questions "
@@ -157,32 +154,10 @@ class AnalysisHandler:
                     )
                     question_count += 1
 
-        for (prev_id, _, _), (next_id, next_chunk_id, next_prereq) in zip(
-            concept_chunks, concept_chunks[1:], strict=False
-        ):
-            if prev_id == next_id:
-                continue
-            relation = "prerequisite" if next_prereq else "related"
-            confidence = 0.75 if next_prereq else 0.55
-            conn.execute(
-                text(
-                    "insert into concept_edges "
-                    "(user_id, from_concept_id, to_concept_id, relation, "
-                    "evidence_chunk_id, confidence) "
-                    "values (:u, :a, :b, :rel, :chunk_id, :conf) "
-                    "on conflict (from_concept_id, to_concept_id, relation) do nothing"
-                ),
-                {
-                    "u": prepared.user_id,
-                    "a": prev_id,
-                    "b": next_id,
-                    "rel": relation,
-                    "chunk_id": next_chunk_id,
-                    "conf": confidence,
-                },
-            )
+        # Relationships are intentionally not inferred from concept ordering or
+        # generic dependency cues. Add edges only when extraction returns an explicit,
+        # source-grounded relation with its own evidence span.
 
-        unique_concepts = len({cid for cid, _, _ in concept_chunks})
         enqueue(
             conn,
             make_event(
