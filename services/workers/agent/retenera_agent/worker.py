@@ -170,7 +170,8 @@ class AgentWorker:
                     "lease_expires_at = now() + make_interval(secs => :lease_s), "
                     "updated_at = now() "
                     "where id = :id and status = 'running' "
-                    "and lease_owner = :owner and lease_token = :tok"
+                    "and lease_owner = :owner and lease_token = :tok "
+                    "and lease_expires_at > now()"
                 ),
                 {
                     "lease_s": self.lease_seconds,

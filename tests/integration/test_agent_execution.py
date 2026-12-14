@@ -326,7 +326,8 @@ def test_expired_lease_cannot_mark_job_failed_before_reclaim(clean: None, engine
         concept_id = conn.execute(
             text(
                 "insert into concepts (user_id, name, summary) "
-                "values (:u, 'Failure lease fencing', 'Expired leases cannot fail jobs') returning id"
+                "values (:u, 'Failure lease fencing', 'Expired leases cannot fail jobs') "
+                "returning id"
             ),
             {"u": DEFAULT_USER},
         ).scalar_one()
@@ -385,18 +386,21 @@ def test_expired_lease_cannot_mark_job_failed_before_reclaim(clean: None, engine
         lease_token=lease_token,
     )
     worker = AgentWorker(engine, worker_id="stale-worker")
+    assert worker.renew_lease(job.id, job.lease_token) is False
     with engine.begin() as conn:
         worker._mark_failed(conn, job, "late worker error")
 
     with engine.connect() as conn:
         row = conn.execute(
-            text("select status, attempts, last_error, lease_token from agent_jobs where id = :id"),
+            text("select status, attempts, last_error, lease_token, lease_expires_at "
+            "from agent_jobs where id = :id"),
             {"id": job_id},
         ).one()
         assert row.status == "running"
         assert row.attempts == 1
         assert row.last_error is None
         assert row.lease_token == lease_token
+        assert row.lease_expires_at < conn.execute(text("select now()")).scalar_one()
         assert conn.execute(
             text("select status from proposed_actions where id = :id"), {"id": action_id}
         ).scalar_one() == "approved"
