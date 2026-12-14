@@ -100,6 +100,7 @@ def test_stale_embedding_commit_cannot_overwrite_completed_document(
 def test_uploaded_event_dead_letter_can_be_replayed_at_its_original_stage(
     clean: None,
     engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
     blobstore: FilesystemBlobStore,
     lecture_pdf: bytes,
 ) -> None:
@@ -135,8 +136,28 @@ def test_uploaded_event_dead_letter_can_be_replayed_at_its_original_stage(
         == "document.uploaded"
     )
 
-    with engine.begin() as conn:
-        handler.on_document_uploaded(conn, event)
+    send_to_dlq(
+        redis_client,
+        "events.document",
+        {"event": event.model_dump_json()},
+        "temporary upload-stage failure",
+        3,
+        source_message_id="upload-replay-source",
+    )
+    assert replay_dlq(redis_client, "events.document") == 1
+    consumer = StreamConsumer(
+        redis_client=redis_client,
+        engine=engine,
+        stream="events.document",
+        group="ingest-upload-replay",
+        consumer="upload-replay-worker",
+        handlers={"document.uploaded": handler.on_document_uploaded},
+        on_dead_letter=handler.on_dead_letter,
+        claim_idle_ms=0,
+    )
+    consumer.ensure_group()
+    assert consumer.run_once(block=False) == 1
+    assert consumer.pending_count() == 0
 
     assert _scalar(engine, "select status from documents where id = :d", d=doc_id) == "EXTRACTED"
     assert _scalar(engine, "select dlq_event_type from documents where id = :d", d=doc_id) is None
@@ -154,6 +175,7 @@ def test_uploaded_event_dead_letter_can_be_replayed_at_its_original_stage(
 def test_extracted_event_dead_letter_can_be_replayed_at_its_original_stage(
     clean: None,
     engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
     blobstore: FilesystemBlobStore,
 ) -> None:
     text_key = "text/replay-extracted.txt"
@@ -189,8 +211,28 @@ def test_extracted_event_dead_letter_can_be_replayed_at_its_original_stage(
         == "document.extracted"
     )
 
-    with engine.begin() as conn:
-        handler.on_document_extracted(conn, event)
+    send_to_dlq(
+        redis_client,
+        "events.document",
+        {"event": event.model_dump_json()},
+        "temporary extraction-stage failure",
+        3,
+        source_message_id="extracted-replay-source",
+    )
+    assert replay_dlq(redis_client, "events.document") == 1
+    consumer = StreamConsumer(
+        redis_client=redis_client,
+        engine=engine,
+        stream="events.document",
+        group="ingest-extracted-replay",
+        consumer="extracted-replay-worker",
+        handlers={"document.extracted": handler.on_document_extracted},
+        on_dead_letter=handler.on_dead_letter,
+        claim_idle_ms=0,
+    )
+    consumer.ensure_group()
+    assert consumer.run_once(block=False) == 1
+    assert consumer.pending_count() == 0
 
     assert _scalar(engine, "select status from documents where id = :d", d=doc_id) == "CHUNKED"
     assert _scalar(engine, "select dlq_event_type from documents where id = :d", d=doc_id) is None
