@@ -279,7 +279,6 @@ def test_handler_persists_grounding_fields() -> None:
     assert conn.question_params[0]["detail"]
 
 
-
 def test_llm_answer_below_entailment_threshold_is_not_marked_grounded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
