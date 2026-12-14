@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-import pytest
-
 from datetime import UTC, datetime
 from uuid import UUID
+
+import pytest
 
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from retenera_agent.worker import AgentWorker
+from retenera_agent.worker import AgentWorker, ClaimedJob, LeaseLostError
 from retenera_api.main import create_app
 from retenera_core.blobstore import FilesystemBlobStore
 from retenera_core.config import Settings
@@ -258,7 +258,8 @@ def test_expired_lease_cannot_commit_even_before_reclaim(
         action_id = conn.execute(
             text(
                 "insert into proposed_actions "
-                "(run_id, user_id, candidate_key, action_type, payload, tier, status, idempotency_key) "
+                "(run_id, user_id, candidate_key, action_type, payload, tier, status, "
+                "idempotency_key) "
                 "values (:r, :u, 'review:lease', 'review_concept', "
                 "cast(:p as jsonb), 0, 'approved', :key) returning id"
             ),
@@ -302,11 +303,8 @@ def test_expired_lease_cannot_commit_even_before_reclaim(
         lease_token=lease_token,
     )
     worker = AgentWorker(engine, worker_id="stale-worker")
-    from retenera_agent.worker import LeaseLostError
-
-    with engine.begin() as conn:
-        with pytest.raises(LeaseLostError):
-            worker._mark_completed(conn, job, {"action": "review_concept"})
+    with engine.begin() as conn, pytest.raises(LeaseLostError):
+        worker._mark_completed(conn, job, {"action": "review_concept"})
     with engine.connect() as conn:
         assert conn.execute(
             text("select status from agent_jobs where id = :id"), {"id": job_id}
