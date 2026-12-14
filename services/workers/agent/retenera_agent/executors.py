@@ -290,7 +290,7 @@ def _commit_schedule_session(
         text(
             "select q.id from questions q "
             "left join question_schedule s on s.question_id = q.id and s.user_id = :u "
-            "where q.user_id = :u and q.concept_id = :cid "
+            "where q.user_id = :u and q.concept_id = :cid and q.grounded is true "
             "order by s.due_at asc nulls last, q.created_at asc limit :lim"
         ),
         {"u": user_id, "cid": concept_id, "lim": due_limit},
