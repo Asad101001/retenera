@@ -561,15 +561,13 @@ def test_prerequisite_edge_evidence_uses_chunk_with_prerequisite_cue(
         )
         first_chunk_id = conn.execute(
             text(
-                "insert into chunks (document_id, seq, text) "
-                "values (:doc, 0, :body) returning id"
+                "insert into chunks (document_id, seq, text) values (:doc, 0, :body) returning id"
             ),
             {"doc": document_id, "body": first_text},
         ).scalar_one()
         second_chunk_id = conn.execute(
             text(
-                "insert into chunks (document_id, seq, text) "
-                "values (:doc, 1, :body) returning id"
+                "insert into chunks (document_id, seq, text) values (:doc, 1, :body) returning id"
             ),
             {"doc": document_id, "body": second_text},
         ).scalar_one()
