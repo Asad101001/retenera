@@ -5,10 +5,10 @@ persist actions returned by the rules below. Execution happens asynchronously in
 worker-agent via the durable PostgreSQL `agent_jobs` queue.
 """
 
-from datetime import datetime, timedelta
 import hashlib
 import hmac
 import json
+from datetime import datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -17,7 +17,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from retenera_core.agent_status import recompute_run_status
-
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
