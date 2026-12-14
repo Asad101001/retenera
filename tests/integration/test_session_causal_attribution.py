@@ -139,6 +139,43 @@ def _apply_attempt_event(
         LearnerHandler().on_attempt_submitted(conn, ev)
 
 
+def test_legacy_session_with_unverified_questions_is_blocked_and_cancellable(
+    client: TestClient, engine: Engine
+) -> None:
+    concept_id, _ = _seed_concept_with_questions(engine, count=1)
+    with engine.begin() as conn:
+        question_id = conn.execute(
+            text(
+                "insert into questions (user_id, concept_id, prompt, answer) "
+                "values (:u, :c, 'Legacy unverified question', 'Legacy answer') returning id"
+            ),
+            {"u": USER, "c": concept_id},
+        ).scalar_one()
+        session_id = conn.execute(
+            text(
+                "insert into study_sessions "
+                "(user_id, concept_id, due_questions, scheduled_for, status) "
+                "values (:u, :c, 1, now(), 'scheduled') returning id"
+            ),
+            {"u": USER, "c": concept_id},
+        ).scalar_one()
+        conn.execute(
+            text(
+                "insert into study_session_items (session_id, question_id, seq) "
+                "values (:s, :q, 0)"
+            ),
+            {"s": session_id, "q": question_id},
+        )
+
+    due = client.get("/due", params={"session_id": str(session_id)})
+    assert due.status_code == 409
+    assert "unverified legacy question" in due.json()["detail"]
+
+    cancelled = client.post(f"/agent/sessions/{session_id}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+
+
 def test_session_completion_invariants_enforced_at_api_and_db(
     client: TestClient, engine: Engine
 ) -> None:
