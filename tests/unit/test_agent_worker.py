@@ -141,7 +141,9 @@ def test_agent_quiz_does_not_create_a_fallback_without_source_evidence() -> None
     assert result.grounding == ""
 
 
-def test_agent_quiz_accepts_llm_answer_only_after_entailment(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_agent_quiz_accepts_llm_answer_only_after_entailment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     class _Gateway:
         providers = [object()]
 
