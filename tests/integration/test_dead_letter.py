@@ -241,9 +241,7 @@ def test_dlq_replay_moves_entry_and_clears_mapping_atomically(
             "dlq_source_id": "1710000000000-1",
         },
     )
-    redis_client.hset(
-        "dlq.events.document:source_ids", "1710000000000-1", "1710000000001-0"
-    )
+    redis_client.hset("dlq.events.document:source_ids", "1710000000000-1", "1710000000001-0")
 
     assert replay_dlq(redis_client, "events.document") == 1
     assert redis_client.xlen("dlq.events.document") == 0
