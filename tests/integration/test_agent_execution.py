@@ -9,10 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
+from retenera_agent.executors import _commit_review_concept
 from retenera_agent.worker import AgentWorker, ClaimedJob, LeaseLostError
 from retenera_api.agent import generate_candidates
 from retenera_api.main import create_app
-from retenera_agent.executors import _commit_review_concept
 from retenera_core.blobstore import FilesystemBlobStore
 from retenera_core.config import Settings
 
