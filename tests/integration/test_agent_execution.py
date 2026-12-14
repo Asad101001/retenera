@@ -59,8 +59,7 @@ def test_concept_with_only_ungrounded_questions_remains_eligible_for_quiz(
     ]
     assert len(quiz_candidates) == 1
     assert all(
-        item.action_type != "review_concept"
-        or item.payload.get("concept_id") != str(concept_id)
+        item.action_type != "review_concept" or item.payload.get("concept_id") != str(concept_id)
         for item in candidates
     )
 
@@ -104,9 +103,7 @@ def test_review_concept_does_not_accelerate_ungrounded_questions(
                 "future": future,
             },
         )
-        _commit_review_concept(
-            conn, user_id=DEFAULT_USER, payload={"concept_id": str(concept_id)}
-        )
+        _commit_review_concept(conn, user_id=DEFAULT_USER, payload={"concept_id": str(concept_id)})
 
     with engine.connect() as conn:
         due_by_grounding = {
@@ -189,8 +186,7 @@ def test_agent_run_observation_counts_only_grounded_due_questions(
         ).scalar_one()
         conn.execute(
             text(
-                "insert into question_schedule (user_id, question_id, due_at) "
-                "values (:u, :q, :due)"
+                "insert into question_schedule (user_id, question_id, due_at) values (:u, :q, :due)"
             ),
             {
                 "u": DEFAULT_USER,
