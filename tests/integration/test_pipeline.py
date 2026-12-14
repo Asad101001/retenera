@@ -528,6 +528,7 @@ def test_malformed_llm_output_remains_pending_and_retries(
             == 1
         )
 
+
 def test_prerequisite_edge_evidence_uses_chunk_with_prerequisite_cue(
     clean: None, engine: Engine
 ) -> None:
