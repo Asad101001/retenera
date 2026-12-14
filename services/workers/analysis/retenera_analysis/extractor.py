@@ -580,7 +580,10 @@ def extract_with_llm(
             continue
         try:
             entailment = _ml_entailment_score(
-                ml_base_url, text[:3000], candidate.question_answer
+                ml_base_url,
+                f"Source material:\\n{text[:3000]}\\n"
+                f"Question: {candidate.question_prompt}",
+                candidate.question_answer,
             )
         except (httpx.HTTPError, OSError, ValueError) as exc:
             log.warning(
