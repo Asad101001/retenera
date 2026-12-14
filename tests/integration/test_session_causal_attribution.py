@@ -520,3 +520,68 @@ def test_attempt_idempotency_rejects_changed_grade_or_latency(
             text("select count(*) from attempts where id = :id"), {"id": attempt_id}
         ).scalar_one()
     assert rows == 1
+
+
+def test_exact_attempt_replay_remains_idempotent_after_session_completion(
+    client: TestClient, engine: Engine
+) -> None:
+    cid, (q1, q2) = _seed_concept_with_questions(engine, 2)
+    run_id, action_id = _create_run_and_action(
+        engine,
+        "schedule_session",
+        f"session:{cid}",
+        f'{{"concept_id": "{cid}", "due_questions": 2}}',
+    )
+    with engine.begin() as conn:
+        result = execute_action(
+            conn,
+            user_id=USER,
+            run_id=run_id,
+            action_id=action_id,
+            action_type="schedule_session",
+            payload={"concept_id": str(cid), "due_questions": 2},
+        )
+    sid = UUID(result["session_id"])
+    first_id = uuid4()
+    completing_id = uuid4()
+
+    first = client.post(
+        "/attempts",
+        json={
+            "attempt_id": str(first_id),
+            "question_id": str(q1),
+            "grade": 4,
+            "session_id": str(sid),
+        },
+    )
+    assert first.status_code == 202
+
+    completing_payload = {
+        "attempt_id": str(completing_id),
+        "question_id": str(q2),
+        "grade": 5,
+        "session_id": str(sid),
+    }
+    completing = client.post("/attempts", json=completing_payload)
+    assert completing.status_code == 202
+    assert client.get(f"/agent/sessions/{sid}").json()["status"] == "completed"
+
+    replay = client.post("/attempts", json=completing_payload)
+    assert replay.status_code == 200
+    assert replay.json() == {"attempt_id": str(completing_id), "duplicate": True}
+    assert (
+        client.post(
+            "/attempts",
+            json={**completing_payload, "grade": 3},
+        ).status_code
+        == 409
+    )
+
+    with engine.connect() as conn:
+        assert (
+            conn.execute(
+                text("select count(*) from attempts where session_id = :sid"),
+                {"sid": sid},
+            ).scalar_one()
+            == 2
+        )
