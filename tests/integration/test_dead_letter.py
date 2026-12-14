@@ -5,6 +5,8 @@ import pytest
 import redis as redis_lib
 from sqlalchemy import Connection, Engine, text
 
+import retenera_ingest.handler as ingest_handler
+
 from retenera_core.blobstore import FilesystemBlobStore
 from retenera_core.dlq import replay_dlq, send_to_dlq
 from retenera_core.events import (
@@ -16,7 +18,6 @@ from retenera_core.events import (
 )
 from retenera_core.outbox import enqueue
 from retenera_core.streams import DeadLetter, StreamConsumer
-import retenera_ingest.handler as ingest_handler
 from retenera_ingest.handler import IngestHandler
 from retenera_relay.relay import Relay
 
