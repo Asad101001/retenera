@@ -214,7 +214,7 @@ def generate_candidates(
         text(
             "select c.id, c.name from concepts c where c.user_id = :u and not exists "
             "(select 1 from questions q where q.user_id = c.user_id and q.concept_id = c.id "
-        "and q.grounded is true) "
+            "and q.grounded is true) "
             "order by c.created_at limit 20"
         ),
         {"u": user_id},
