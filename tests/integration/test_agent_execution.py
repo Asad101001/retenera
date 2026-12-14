@@ -10,11 +10,43 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from retenera_agent.worker import AgentWorker, ClaimedJob, LeaseLostError
+from retenera_api.agent import generate_candidates
 from retenera_api.main import create_app
 from retenera_core.blobstore import FilesystemBlobStore
 from retenera_core.config import Settings
 
 DEFAULT_USER = UUID("00000000-0000-0000-0000-000000000001")
+
+
+def test_concept_with_only_ungrounded_questions_remains_eligible_for_quiz(
+    clean: None, engine: Engine
+) -> None:
+    with engine.begin() as conn:
+        concept_id = conn.execute(
+            text(
+                "insert into concepts (user_id, name, summary) "
+                "values (:u, 'Reliable UDP', 'A concept with no verified questions') returning id"
+            ),
+            {"u": DEFAULT_USER},
+        ).scalar_one()
+        conn.execute(
+            text(
+                "insert into questions (user_id, concept_id, prompt, answer) "
+                "values (:u, :c, 'Unsupported prompt', 'Unsupported answer')"
+            ),
+            {"u": DEFAULT_USER, "c": concept_id},
+        )
+
+    with engine.connect() as conn:
+        candidates = generate_candidates(
+            conn, DEFAULT_USER, datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+        )
+
+    quiz_candidates = [
+        item for item in candidates
+        if item.action_type == "generate_quiz" and item.payload.get("concept_id") == str(concept_id)
+    ]
+    assert len(quiz_candidates) == 1
 
 
 def test_agent_run_enqueues_and_worker_executes_tier0_job(
