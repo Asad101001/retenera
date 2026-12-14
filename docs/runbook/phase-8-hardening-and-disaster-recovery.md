@@ -9,7 +9,7 @@
 | Redis Stream pending | < 50 entries | `ReteneraStreamPendingStuck` |
 
 
-## 2.1. Preflight the session-attempt uniqueness migration
+## 2. Preflight the session-attempt uniqueness migration
 
 Migration `0013` creates a unique partial index on
 `attempts(session_id, question_id)`. Existing databases can contain multiple historical
