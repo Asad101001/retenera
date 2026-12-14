@@ -73,7 +73,8 @@ def test_review_concept_does_not_accelerate_ungrounded_questions(
         concept_id = conn.execute(
             text(
                 "insert into concepts (user_id, name, summary) "
-                "values (:u, 'Review guard', 'Only verified cards should be accelerated') returning id"
+                "values (:u, 'Review guard', 'Only verified cards should be accelerated') "
+                "returning id"
             ),
             {"u": DEFAULT_USER},
         ).scalar_one()
