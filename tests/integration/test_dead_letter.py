@@ -82,11 +82,14 @@ def test_stale_embedding_commit_cannot_overwrite_completed_document(
     with engine.begin() as conn:
         handler.commit_chunked(conn, event, inferred)
 
-    assert _scalar(
-        engine,
-        "select embedding[1] from chunks where id = :id",
-        id=chunk_id,
-    ) == pytest.approx(0.1)
+    embedding = str(
+        _scalar(
+            engine,
+            "select embedding::text from chunks where id = :id",
+            id=chunk_id,
+        )
+    )
+    assert embedding.startswith("[0.1,0.1")
     assert (
         _scalar(
             engine,
@@ -164,7 +167,7 @@ def test_uploaded_event_dead_letter_can_be_replayed_at_its_original_stage(
         _scalar(
             engine,
             "select count(*) from outbox where event_type = 'document.extracted' "
-            "and payload->>'document_id' = :id",
+            "and payload->'payload'->>'document_id' = :id",
             id=str(doc_id),
         )
         == 1
@@ -240,7 +243,7 @@ def test_extracted_event_dead_letter_can_be_replayed_at_its_original_stage(
         _scalar(
             engine,
             "select count(*) from outbox where event_type = 'document.chunked' "
-            "and payload->>'document_id' = :id",
+            "and payload->'payload'->>'document_id' = :id",
             id=str(doc_id),
         )
         == 1
