@@ -204,7 +204,7 @@ def test_stale_stage_failure_cannot_regress_advanced_document(
             text(
                 "select count(*) from outbox where event_type = 'document.failed' "
                 "and payload->>'document_id' = :id"
-            )
+            ),
             {"id": doc_id},
         ).scalar_one()
     assert status == "CHUNKED"
