@@ -37,9 +37,7 @@ def is_grounded(answer: str, context: str, *, min_overlap: float = 0.5) -> bool:
     return len(shared) / len(ans_toks) >= min_overlap
 
 
-def _deterministic_cloze(
-    concept_name: str, context: str
-) -> tuple[str, str, str] | None:
+def _deterministic_cloze(concept_name: str, context: str) -> tuple[str, str, str] | None:
     """Build a question by blanking the exact concept name in a source sentence."""
     pattern = re.compile(rf"(?<!\w){re.escape(concept_name)}(?!\w)", re.IGNORECASE)
     sentences = re.split(r"(?<=[.!?])\s+", context)
@@ -69,9 +67,7 @@ def _deterministic_cloze(
 def _ml_entailment_score(ml_base_url: str, premise: str, hypothesis: str) -> float:
     """Return the NLI model's entailment probability for a proposed answer."""
     with httpx.Client(base_url=ml_base_url.rstrip("/"), timeout=15.0) as client:
-        response = client.post(
-            "/entail", json={"premise": premise, "hypotheses": [hypothesis]}
-        )
+        response = client.post("/entail", json={"premise": premise, "hypotheses": [hypothesis]})
         response.raise_for_status()
         scores = response.json().get("entailment_probs")
     if not isinstance(scores, list) or len(scores) != 1:
