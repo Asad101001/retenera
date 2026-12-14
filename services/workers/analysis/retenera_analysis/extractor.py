@@ -363,7 +363,6 @@ def _stems(text: str) -> set[str]:
     return {_stem(t) for t in re.findall(r"[a-z0-9]{3,}", text.lower()) if t not in _STOPWORDS}
 
 
-
 def _ml_entailment_score(ml_base_url: str, premise: str, hypothesis: str) -> float:
     """Return the local NLI model's entailment probability for one answer."""
     with httpx.Client(base_url=ml_base_url.rstrip("/"), timeout=15.0) as client:
@@ -578,8 +577,7 @@ def extract_with_llm(
         try:
             entailment = _ml_entailment_score(
                 ml_base_url,
-                f"Source material:\\n{text[:3000]}\\n"
-                f"Question: {candidate.question_prompt}",
+                f"Source material:\\n{text[:3000]}\\nQuestion: {candidate.question_prompt}",
                 candidate.question_answer,
             )
         except (httpx.HTTPError, OSError, ValueError) as exc:
