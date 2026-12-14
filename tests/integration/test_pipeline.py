@@ -194,6 +194,7 @@ def test_stale_stage_failure_cannot_regress_advanced_document(
             "late extraction error",
             stage="extract",
             expected_status="UPLOADED",
+            expected_dlq_event_type="document.uploaded",
         )
 
     with engine.connect() as conn:
