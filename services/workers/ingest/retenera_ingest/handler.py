@@ -226,11 +226,6 @@ class IngestHandler:
         if inferred is None:
             return
         payload, items, embeddings = inferred
-        for (chunk_id, _), vec in zip(items, embeddings, strict=True):
-            conn.execute(
-                text("update chunks set embedding = cast(:vec as vector) where id = :id"),
-                {"vec": self._pg_vector(vec), "id": chunk_id},
-            )
         updated = conn.execute(
             text(
                 "update documents set status = 'EMBEDDED', error = null, updated_at = now() "
@@ -238,17 +233,25 @@ class IngestHandler:
             ),
             {"id": payload.document_id},
         ).rowcount
-        if updated:
-            enqueue(
-                conn,
-                make_event(
-                    DocumentEmbedded(
-                        document_id=payload.document_id,
-                        chunk_count=len(items),
-                    ),
-                    user_id=event.user_id,
-                ),
+        if not updated:
+            return
+
+        for (chunk_id, _), vec in zip(items, embeddings, strict=True):
+            conn.execute(
+                text("update chunks set embedding = cast(:vec as vector) where id = :id"),
+                {"vec": self._pg_vector(vec), "id": chunk_id},
             )
+
+        enqueue(
+            conn,
+            make_event(
+                DocumentEmbedded(
+                    document_id=payload.document_id,
+                    chunk_count=len(items),
+                ),
+                user_id=event.user_id,
+            ),
+        )
 
     def on_document_chunked(self, conn: Connection, event: Event) -> None:
         """Direct single-connection entry point (used in unit/mock tests)."""
