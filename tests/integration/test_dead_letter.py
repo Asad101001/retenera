@@ -55,9 +55,7 @@ def test_stale_embedding_commit_cannot_overwrite_completed_document(
             text("select id from chunks where document_id = :d"), {"d": doc_id}
         ).scalar_one()
         conn.execute(
-            text(
-                "update chunks set embedding = cast(:vec as vector) where id = :id"
-            ),
+            text("update chunks set embedding = cast(:vec as vector) where id = :id"),
             {"vec": "[" + ",".join(["0.1"] * 384) + "]", "id": chunk_id},
         )
         conn.execute(
