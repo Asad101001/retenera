@@ -6,6 +6,7 @@ worker-agent via the durable PostgreSQL `agent_jobs` queue.
 """
 
 import hashlib
+import hmac
 import json
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -17,7 +18,16 @@ from sqlalchemy import text
 
 from retenera_core.agent_status import recompute_run_status
 
+
 router = APIRouter(prefix="/agent", tags=["agent"])
+
+
+def _require_internal_token(request: Request, token: str | None) -> None:
+    expected = request.app.state.settings.internal_api_token
+    if not expected:
+        raise HTTPException(503, "internal api token is not configured")
+    if not token or not hmac.compare_digest(token, expected):
+        raise HTTPException(401, "invalid internal token")
 
 ActionType = Literal[
     "review_concept",
@@ -585,6 +595,7 @@ def get_run(run_id: UUID, request: Request) -> dict[str, Any]:
 
 @router.post("/actions/{action_id}/decision", response_model=ActionOut)
 def decide_action(action_id: UUID, body: DecisionIn, request: Request) -> ActionOut:
+    _require_internal_token(request, request.headers.get("x-retenera-internal-token"))
     user_id = request.app.state.settings.default_user_id
     with request.app.state.engine.begin() as conn:
         row = conn.execute(
@@ -649,6 +660,7 @@ def _approval_reason(action_type: str, payload: dict[str, Any]) -> str:
 
 @router.get("/approvals")
 def pending_approvals(request: Request) -> list[dict[str, Any]]:
+    _require_internal_token(request, request.headers.get("x-retenera-internal-token"))
     user_id = request.app.state.settings.default_user_id
     with request.app.state.engine.connect() as conn:
         rows = (
