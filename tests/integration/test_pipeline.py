@@ -168,7 +168,10 @@ def test_crash_before_ack_is_recovered_by_reclaim(
 
 
 def test_stale_stage_failure_cannot_regress_advanced_document(
-    client: TestClient, engine: Engine, lecture_pdf: bytes, blobstore: FilesystemBlobStore
+    client: TestClient,
+    engine: Engine,
+    lecture_pdf: bytes,
+    blobstore: FilesystemBlobStore,
 ) -> None:
     doc_id = _upload(client, lecture_pdf).json()["id"]
     with engine.begin() as conn:
