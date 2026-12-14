@@ -142,7 +142,7 @@ def get_due(
                     "join questions q on q.id = si.question_id and q.user_id = :u "
                     "join concepts c on c.id = q.concept_id and c.user_id = :u "
                     "left join question_schedule s on s.question_id = q.id and s.user_id = :u "
-                    "where si.session_id = :sid "
+                    "where si.session_id = :sid and q.grounded is true "
                     "and not exists ("
                     "  select 1 from attempts a "
                     "  where a.user_id = :u and a.session_id = :sid and a.question_id = q.id"
