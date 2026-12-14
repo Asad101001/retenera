@@ -1,7 +1,7 @@
 COMPOSE = docker compose --env-file .env -f infra/compose/docker-compose.yml
 PY ?= python
 
-.PHONY: env up up-obs down nuke logs ps migrate install test test-int lint fmt typecheck audit check smoke drill-duplicate drill-kill-worker drill-stop-redis
+.PHONY: env up up-obs down nuke logs ps migrate preflight-migration-0013 install test test-int lint fmt typecheck audit check smoke drill-duplicate drill-kill-worker drill-stop-redis
 
 env:
 	@test -f .env || cp .env.example .env
@@ -26,6 +26,9 @@ ps:
 
 migrate: env
 	$(COMPOSE) run --rm migrate
+
+preflight-migration-0013:
+	$(PY) scripts/preflight_migration_0013.py
 
 install:
 	uv venv --python 3.12 .venv
