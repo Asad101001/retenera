@@ -57,14 +57,48 @@ cp .env.example .env
 docker compose --env-file .env -f infra/compose/docker-compose.yml up -d --build --wait
 ```
 
-Verify locally without Docker:
+Verify locally without Docker (Python 3.12 and uv required).
+
+**Windows PowerShell:**
+
+```powershell
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
+.venv\Scripts\ruff.exe check .
+.venv\Scripts\ruff.exe format --check .
+.venv\Scripts\mypy.exe
+.venv\Scripts\pytest.exe tests\unit
+.venv\Scripts\python.exe scripts\eval_retrieval.py
+```
+
+**Linux / macOS:**
 
 ```bash
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements-dev.txt
-ruff check . && ruff format --check . && mypy
-pytest tests/unit
-python scripts/eval_retrieval.py
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/mypy
+.venv/bin/pytest tests/unit
+.venv/bin/python scripts/eval_retrieval.py
 ```
 
-See [Phase 8 Hardening & DR Runbook](docs/runbook/phase-8-hardening-and-disaster-recovery.md) for chaos, load testing, and backup/restore procedures.
+### Integration tests with Docker
+
+Start only the test dependencies first so the migration preflight can run before the app stack:
+
+```powershell
+docker compose --env-file .env -f infra/compose/docker-compose.yml up -d postgres redis
+$env:TEST_DATABASE_URL = "postgresql+psycopg://retenera:retenera@localhost:5433/retenera_test"
+$env:TEST_REDIS_URL = "redis://localhost:6379/15"
+$env:REQUIRE_INTEGRATION = "1"
+.venv\Scripts\pytest.exe tests\integration tests\invariants
+```
+
+The integration test fixture migrates the dedicated `retenera_test` database to the current head and clears its test tables between tests. Do not point it at your application database. After testing, stop only the dependencies you started:
+
+```powershell
+docker compose --env-file .env -f infra/compose/docker-compose.yml stop postgres redis
+```
+
+See [Phase 8 Hardening & DR Runbook](docs/runbook/phase-8-hardening-and-disaster-recovery.md) for migration preflight, chaos, load testing, and backup/restore procedures.
