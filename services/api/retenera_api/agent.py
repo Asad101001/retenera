@@ -9,10 +9,10 @@ import hashlib
 import hmac
 import json
 from datetime import datetime, timedelta
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -594,13 +594,8 @@ def get_run(run_id: UUID, request: Request) -> dict[str, Any]:
 
 
 @router.post("/actions/{action_id}/decision", response_model=ActionOut)
-def decide_action(
-    action_id: UUID,
-    body: DecisionIn,
-    request: Request,
-    x_retenera_internal_token: Annotated[str | None, Header()] = None,
-) -> ActionOut:
-    _require_internal_token(request, x_retenera_internal_token)
+def decide_action(action_id: UUID, body: DecisionIn, request: Request) -> ActionOut:
+    _require_internal_token(request, request.headers.get("x-retenera-internal-token"))
     user_id = request.app.state.settings.default_user_id
     with request.app.state.engine.begin() as conn:
         row = conn.execute(
@@ -664,11 +659,8 @@ def _approval_reason(action_type: str, payload: dict[str, Any]) -> str:
 
 
 @router.get("/approvals")
-def pending_approvals(
-    request: Request,
-    x_retenera_internal_token: Annotated[str | None, Header()] = None,
-) -> list[dict[str, Any]]:
-    _require_internal_token(request, x_retenera_internal_token)
+def pending_approvals(request: Request) -> list[dict[str, Any]]:
+    _require_internal_token(request, request.headers.get("x-retenera-internal-token"))
     user_id = request.app.state.settings.default_user_id
     with request.app.state.engine.connect() as conn:
         rows = (
