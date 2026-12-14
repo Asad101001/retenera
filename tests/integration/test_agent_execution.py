@@ -5,9 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-import pytest
-
 from fastapi.testclient import TestClient
+import pytest
 from sqlalchemy import Engine, text
 
 from retenera_agent.worker import AgentWorker, ClaimedJob, LeaseLostError
