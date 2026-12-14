@@ -168,6 +168,7 @@ def test_crash_before_ack_is_recovered_by_reclaim(
 
 
 def test_stale_stage_failure_cannot_regress_advanced_document(
+    clean: None,
     client: TestClient,
     engine: Engine,
     lecture_pdf: bytes,
@@ -200,7 +201,11 @@ def test_stale_stage_failure_cannot_regress_advanced_document(
             text("select status from documents where id = :id"), {"id": doc_id}
         ).scalar_one()
         failures = conn.execute(
-            text("select count(*) from outbox where event_type = 'document.failed'")
+            text(
+                "select count(*) from outbox where event_type = 'document.failed' "
+                "and payload->>'document_id' = :id"
+            )
+            {"id": doc_id},
         ).scalar_one()
     assert status == "CHUNKED"
     assert failures == 0
