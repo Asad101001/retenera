@@ -46,8 +46,13 @@ class InferredAnalysis:
 
 
 class AnalysisHandler:
-    def __init__(self, gateway: LLMGateway | None = None) -> None:
+    def __init__(
+        self,
+        gateway: LLMGateway | None = None,
+        ml_base_url: str = "http://ml:8001",
+    ) -> None:
         self.gateway = gateway
+        self.ml_base_url = ml_base_url.rstrip("/")
 
     def prepare_document_embedded(self, conn: Connection, event: Event) -> PreparedAnalysis | None:
         """Read immutable source data in a short transaction."""
@@ -86,6 +91,7 @@ class AnalysisHandler:
                 chunk.text,
                 self.gateway,
                 document_id=str(prepared.document_id),
+                ml_base_url=self.ml_base_url,
             )
             extracted_chunks.append((chunk.id, extracted))
         return InferredAnalysis(prepared=prepared, chunks=tuple(extracted_chunks))
