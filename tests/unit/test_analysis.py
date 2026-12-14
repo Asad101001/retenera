@@ -5,12 +5,19 @@ from unittest.mock import MagicMock
 
 import pytest
 
+import retenera_analysis.extractor as extractor
 from retenera_analysis.extractor import (
     LLMExtractionError,
     extract_deterministic,
     extract_with_llm,
 )
 from retenera_core.llm import LLMResponse, LLMUnavailableError
+
+
+
+@pytest.fixture(autouse=True)
+def _allow_semantically_grounded_test_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(extractor, "_ml_entailment_score", lambda *_: 0.95)
 
 
 def test_extract_deterministic_produces_concepts_and_questions() -> None:
@@ -271,3 +278,37 @@ def test_handler_persists_grounding_fields() -> None:
     assert len(conn.question_params) == 1
     assert conn.question_params[0]["grounded"] is True
     assert conn.question_params[0]["detail"]
+
+
+
+def test_llm_answer_below_entailment_threshold_is_not_marked_grounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    item = {
+        "name": "Pipelining",
+        "summary": "Send many segments before an ACK.",
+        "question_prompt": "What does Pipelining let the sender do?",
+        "question_answer": "Transmit many segments before an ACK.",
+    }
+    monkeypatch.setattr(extractor, "_ml_entailment_score", lambda *_: 0.2)
+    assert extract_with_llm(_PASSAGE, _gateway(json.dumps([item]))) == []
+
+
+def test_llm_extraction_fails_closed_when_nli_service_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    item = {
+        "name": "Pipelining",
+        "summary": "Send many segments before an ACK.",
+        "question_prompt": "What does Pipelining let the sender do?",
+        "question_answer": "Transmit many segments before an ACK.",
+    }
+
+    def unavailable(*_: object) -> float:
+        raise httpx.ConnectError("ML service offline")
+
+    import httpx
+
+    monkeypatch.setattr(extractor, "_ml_entailment_score", unavailable)
+    with pytest.raises(LLMExtractionError, match="semantically verified"):
+        extract_with_llm(_PASSAGE, _gateway(json.dumps([item])))
