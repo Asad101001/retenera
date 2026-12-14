@@ -69,7 +69,11 @@ def test_stale_embedding_commit_cannot_overwrite_completed_document(
         DocumentChunked(document_id=doc_id, chunk_count=1, text_key="t"), user_id=USER
     )
     handler = IngestHandler(blobstore)  # type: ignore[arg-type]
-    inferred = (DocumentChunked.model_validate(event.payload), [(chunk_id, "hello world")], [[0.9] * 384])
+    inferred = (
+        DocumentChunked.model_validate(event.payload),
+        [(chunk_id, "hello world")],
+        [[0.9] * 384],
+    )
     with engine.begin() as conn:
         handler.commit_chunked(conn, event, inferred)
 
