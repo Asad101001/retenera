@@ -66,8 +66,8 @@ def _seed_concept_with_questions(engine: Engine, count: int = 2) -> tuple[UUID, 
         qids = [
             conn.execute(
                 text(
-                    "insert into questions (user_id, concept_id, prompt, answer) "
-                    "values (:u, :c, :p, 'A') returning id"
+                    "insert into questions (user_id, concept_id, prompt, answer, grounded) "
+                    "values (:u, :c, :p, 'A', true) returning id"
                 ),
                 {"u": USER, "c": cid, "p": f"Q-{i}"},
             ).scalar_one()
