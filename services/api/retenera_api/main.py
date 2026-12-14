@@ -323,7 +323,8 @@ def create_app(
             rows = conn.execute(
                 text(
                     "select id, concept_id, prompt, answer, difficulty from questions "
-                    "where user_id = :u and concept_id = :cid order by created_at desc"
+                    "where user_id = :u and concept_id = :cid and grounded is true "
+                    "order by created_at desc"
                 ),
                 {"u": cfg.default_user_id, "cid": concept_id},
             ).all()
