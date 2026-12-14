@@ -231,12 +231,12 @@ def test_dead_lettered_event_can_be_replayed_and_then_succeeds(
     clean: None,
     engine: Engine,
     redis_client: "redis_lib.Redis[str]",
-    blobstore: object,
+    blobstore: FilesystemBlobStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(ingest_handler, "_ML_MAX_ATTEMPTS", 2)
     monkeypatch.setattr(ingest_handler, "_ML_BASE_DELAY", 0.0)
-    handler = ingest_handler.IngestHandler(blobstore)  # type: ignore[arg-type]
+    handler = ingest_handler.IngestHandler(blobstore)
     state = {"ml_up": False}
 
     def embed(texts: list[str]) -> list[list[float]]:
