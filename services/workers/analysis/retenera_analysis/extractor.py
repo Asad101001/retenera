@@ -367,9 +367,7 @@ def _stems(text: str) -> set[str]:
 def _ml_entailment_score(ml_base_url: str, premise: str, hypothesis: str) -> float:
     """Return the local NLI model's entailment probability for one answer."""
     with httpx.Client(base_url=ml_base_url.rstrip("/"), timeout=15.0) as client:
-        response = client.post(
-            "/entail", json={"premise": premise, "hypotheses": [hypothesis]}
-        )
+        response = client.post("/entail", json={"premise": premise, "hypotheses": [hypothesis]})
         response.raise_for_status()
         scores = response.json().get("entailment_probs")
     if not isinstance(scores, list) or len(scores) != 1:
@@ -378,7 +376,6 @@ def _ml_entailment_score(ml_base_url: str, premise: str, hypothesis: str) -> flo
     if not 0.0 <= score <= 1.0:
         raise ValueError("ML entailment score is outside [0, 1]")
     return score
-
 
 
 def _grounding_detail(item: ExtractedConcept, source_text: str) -> str | None:
