@@ -100,7 +100,8 @@ def test_agent_run_observation_counts_only_grounded_due_questions(
         concept_id = conn.execute(
             text(
                 "insert into concepts (user_id, name, summary) "
-                "values (:u, 'Verified coverage', 'Grounding controls review eligibility') returning id"
+                "values (:u, 'Verified coverage', 'Grounding controls review eligibility') "
+                "returning id"
             ),
             {"u": DEFAULT_USER},
         ).scalar_one()
