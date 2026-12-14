@@ -12,6 +12,7 @@ from sqlalchemy import Engine, text
 from retenera_agent.worker import AgentWorker, ClaimedJob, LeaseLostError
 from retenera_api.agent import generate_candidates
 from retenera_api.main import create_app
+from retenera_agent.executors import _commit_review_concept
 from retenera_core.blobstore import FilesystemBlobStore
 from retenera_core.config import Settings
 
@@ -36,6 +37,15 @@ def test_concept_with_only_ungrounded_questions_remains_eligible_for_quiz(
             ),
             {"u": DEFAULT_USER, "c": concept_id},
         )
+        conn.execute(
+            text(
+                "insert into learner_state "
+                "(user_id, concept_id, mastery, attempt_count, correct_count, "
+                "last_attempt_at, updated_at) "
+                "values (:u, :c, 0.2, 2, 0, now(), now())"
+            ),
+            {"u": DEFAULT_USER, "c": concept_id},
+        )
 
     with engine.connect() as conn:
         candidates = generate_candidates(
@@ -48,6 +58,70 @@ def test_concept_with_only_ungrounded_questions_remains_eligible_for_quiz(
         if item.action_type == "generate_quiz" and item.payload.get("concept_id") == str(concept_id)
     ]
     assert len(quiz_candidates) == 1
+    assert all(
+        item.action_type != "review_concept"
+        or item.payload.get("concept_id") != str(concept_id)
+        for item in candidates
+    )
+
+
+def test_review_concept_does_not_accelerate_ungrounded_questions(
+    clean: None, engine: Engine
+) -> None:
+    future = datetime(2099, 1, 1, tzinfo=UTC)
+    with engine.begin() as conn:
+        concept_id = conn.execute(
+            text(
+                "insert into concepts (user_id, name, summary) "
+                "values (:u, 'Review guard', 'Only verified cards should be accelerated') returning id"
+            ),
+            {"u": DEFAULT_USER},
+        ).scalar_one()
+        grounded_id = conn.execute(
+            text(
+                "insert into questions (user_id, concept_id, prompt, answer, grounded) "
+                "values (:u, :c, 'Verified prompt', 'Verified answer', true) returning id"
+            ),
+            {"u": DEFAULT_USER, "c": concept_id},
+        ).scalar_one()
+        ungrounded_id = conn.execute(
+            text(
+                "insert into questions (user_id, concept_id, prompt, answer, grounded) "
+                "values (:u, :c, 'Hidden prompt', 'Hidden answer', false) returning id"
+            ),
+            {"u": DEFAULT_USER, "c": concept_id},
+        ).scalar_one()
+        conn.execute(
+            text(
+                "insert into question_schedule (user_id, question_id, due_at) "
+                "values (:u, :grounded, :future), (:u, :ungrounded, :future)"
+            ),
+            {
+                "u": DEFAULT_USER,
+                "grounded": grounded_id,
+                "ungrounded": ungrounded_id,
+                "future": future,
+            },
+        )
+        _commit_review_concept(
+            conn, user_id=DEFAULT_USER, payload={"concept_id": str(concept_id)}
+        )
+
+    with engine.connect() as conn:
+        due_by_grounding = {
+            bool(row.grounded): row.due_at
+            for row in conn.execute(
+                text(
+                    "select q.grounded, s.due_at from question_schedule s "
+                    "join questions q on q.id = s.question_id "
+                    "where q.concept_id = :c and s.user_id = :u"
+                ),
+                {"c": concept_id, "u": DEFAULT_USER},
+            )
+        }
+
+    assert due_by_grounding[True] < future
+    assert due_by_grounding[False] == future
 
 
 def test_agent_run_enqueues_and_worker_executes_tier0_job(
