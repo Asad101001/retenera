@@ -145,6 +145,8 @@ def test_unverified_questions_are_excluded_from_reviews_and_counts(
     assert str(unverified) not in {item["question_id"] for item in due}
     assert client.get("/summary").json()["new_available"] == 2
     assert _answer(client, unverified, 5).status_code == 404
+    visible_questions = client.get(f"/concepts/{concept_id}/questions").json()
+    assert {item["id"] for item in visible_questions} == {str(first), str(second)}
 
 
 def test_attempt_updates_schedule_and_mastery_through_the_learner(
