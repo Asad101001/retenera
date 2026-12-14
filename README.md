@@ -85,7 +85,7 @@ uv pip install --python .venv/bin/python -r requirements-dev.txt
 
 ### Integration tests with Docker
 
-Start only the test dependencies first so the migration preflight can run before the app stack:
+Start only the test dependencies before running the integration suite:
 
 ```powershell
 docker compose --env-file .env -f infra/compose/docker-compose.yml up -d postgres redis
