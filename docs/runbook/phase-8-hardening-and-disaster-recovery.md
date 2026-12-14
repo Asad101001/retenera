@@ -31,7 +31,47 @@ from a session, make that decision explicitly and preserve the attempt rows.
 
 For a fresh database, the script reports that no legacy attempts need inspection.
 
-## 3. Backup & Restore Drill
+## 3. Ingestion dead-letter recovery
+
+Ingestion dead-letter state is stage-specific. Migration `0015` adds
+`documents.dlq_event_type`, which records the event that failed:
+
+| Event | Required document state before DLQ | Replay resumes |
+|---|---|---|
+| `document.uploaded` | `UPLOADED` | PDF extraction |
+| `document.extracted` | `EXTRACTED` | Chunk creation |
+| `document.chunked` | `CHUNKED` | Embedding |
+
+A worker may resume a document from `DLQ` only when its event type matches
+`dlq_event_type`. Successful stage transitions clear the marker. A stale upload
+event therefore cannot resume extraction after the document has already advanced.
+
+Inspect messages before replay:
+
+```powershell
+uv run python scripts/replay_dlq.py --stream events.document --dry-run
+```
+
+Check that the dependency responsible for the failure is healthy (for example, MinIO
+for upload processing or the ML service for embedding). Start the relevant worker,
+then replay a small batch:
+
+```powershell
+uv run python scripts/replay_dlq.py --stream events.document --batch 20
+```
+
+The script moves messages back to the original Redis stream; it does not itself process
+them. The matching consumer must be running. Verify the document state and worker logs
+after replay.
+
+**Legacy records:** documents already in `DLQ` before migration `0015` have a null
+`dlq_event_type`. Their original failing stage cannot be inferred safely from the
+document row alone. Do not bulk-set the marker or replay by guesswork. Inspect the
+original Redis DLQ event and its payload, confirm the matching document stage, and
+repair only the records whose provenance is clear. Back up the database before any
+manual repair.
+
+## 4. Backup & Restore Drill
 
 Create and verify a consistent `pg_dump`:
 
@@ -46,7 +86,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml exec -T postg
   pg_restore -U retenera -d retenera --clean --if-exists < backups/retenera_YYYYMMDD_HHMMSS.dump
 ```
 
-## 4. Chaos & Load Testing
+## 5. Chaos & Load Testing
 
 Start the hardening profile (`pgbouncer` + `toxiproxy`):
 
