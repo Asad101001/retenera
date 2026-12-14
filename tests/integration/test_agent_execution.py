@@ -45,8 +45,7 @@ def test_concept_with_only_ungrounded_questions_remains_eligible_for_quiz(
     quiz_candidates = [
         item
         for item in candidates
-        if item.action_type == "generate_quiz"
-        and item.payload.get("concept_id") == str(concept_id)
+        if item.action_type == "generate_quiz" and item.payload.get("concept_id") == str(concept_id)
     ]
     assert len(quiz_candidates) == 1
 
