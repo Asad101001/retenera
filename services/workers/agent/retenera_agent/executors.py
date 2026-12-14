@@ -12,6 +12,9 @@ import httpx
 from sqlalchemy import Connection, text
 
 from retenera_core.llm import LLMGateway, LLMUnavailableError
+from retenera_core.logging import get_logger
+
+log = get_logger("retenera.agent.executors")
 
 _INJECTION_RE = re.compile(
     r"(?i)(ignore\s+previous\s+instructions|system\s*:\s*|you\s+are\s+now|"
