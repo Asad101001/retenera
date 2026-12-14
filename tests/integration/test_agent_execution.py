@@ -90,6 +90,61 @@ def test_agent_run_enqueues_and_worker_executes_tier0_job(
         assert detail["jobs"][0]["status"] == "completed"
 
 
+def test_agent_run_observation_counts_only_grounded_due_questions(
+    clean: None,
+    engine: Engine,
+    redis_client: object,
+    blobstore: FilesystemBlobStore,
+) -> None:
+    with engine.begin() as conn:
+        concept_id = conn.execute(
+            text(
+                "insert into concepts (user_id, name, summary) "
+                "values (:u, 'Verified coverage', 'Grounding controls review eligibility') returning id"
+            ),
+            {"u": DEFAULT_USER},
+        ).scalar_one()
+        question_id = conn.execute(
+            text(
+                "insert into questions (user_id, concept_id, prompt, answer) "
+                "values (:u, :c, 'Unverified prompt', 'Unverified answer') returning id"
+            ),
+            {"u": DEFAULT_USER, "c": concept_id},
+        ).scalar_one()
+        conn.execute(
+            text(
+                "insert into question_schedule (user_id, question_id, due_at) "
+                "values (:u, :q, :due)"
+            ),
+            {
+                "u": DEFAULT_USER,
+                "q": question_id,
+                "due": datetime(2026, 12, 15, 11, 0, tzinfo=UTC),
+            },
+        )
+
+    app = create_app(
+        engine=engine,
+        redis_client=redis_client,  # type: ignore[arg-type]
+        blobstore=blobstore,
+        settings=Settings(default_user_id=DEFAULT_USER),
+    )
+    app.state.clock = lambda: datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    with TestClient(app) as client:
+        response = client.post(
+            "/agent/runs",
+            json={
+                "mode": "proactive",
+                "available_minutes": 30,
+                "idempotency_key": "grounded-observation-001",
+            },
+        )
+        assert response.status_code == 202
+        detail = client.get(f"/agent/runs/{response.json()['run_id']}")
+        assert detail.status_code == 200
+        assert detail.json()["run"]["observation"]["due"] == 0
+
+
 def test_expired_lease_is_recovered_by_another_worker(clean: None, engine: Engine) -> None:
     with engine.begin() as conn:
         cid = conn.execute(
