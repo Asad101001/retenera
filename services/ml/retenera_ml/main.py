@@ -26,9 +26,7 @@ def _load_models_in_background() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     log.info("Starting background ML model loader...")
-    threading.Thread(
-        target=_load_models_in_background, name="ml-model-loader", daemon=True
-    ).start()
+    threading.Thread(target=_load_models_in_background, name="ml-model-loader", daemon=True).start()
     yield
 
 
@@ -91,9 +89,7 @@ def ready() -> JSONResponse:
     """Readiness: all embedding, reranking, and entailment models are loaded."""
     state = model_status()
     if state["ready"]:
-        return JSONResponse(
-            {"status": "ready", "models_ready": True, "model_state": "ready"}
-        )
+        return JSONResponse({"status": "ready", "models_ready": True, "model_state": "ready"})
     return JSONResponse(
         {
             "status": "not_ready",
