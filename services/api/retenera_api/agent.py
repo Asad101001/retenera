@@ -5,10 +5,10 @@ persist actions returned by the rules below. Execution happens asynchronously in
 worker-agent via the durable PostgreSQL `agent_jobs` queue.
 """
 
+from datetime import datetime, timedelta
 import hashlib
 import hmac
 import json
-from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
