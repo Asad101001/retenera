@@ -92,7 +92,7 @@ def _attempt(engine: Engine, concept_id: UUID, grade: int) -> None:
     with engine.begin() as conn:
         qid = conn.execute(
             text(
-                "insert into questions (user_id, concept_id, prompt, answer) "
+                "insert into questions (user_id, concept_id, prompt, answer, grounded) "
                 "values (:u, :c, :p, 'A', true) returning id"
             ),
             {"u": USER, "c": concept_id, "p": f"Q{uuid4()}"},
