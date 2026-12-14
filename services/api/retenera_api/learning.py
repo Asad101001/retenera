@@ -134,6 +134,20 @@ def get_due(
                 raise HTTPException(404, "study session not found")
             if session_row.status in {"completed", "cancelled", "abandoned"}:
                 raise HTTPException(409, f"study session is {session_row.status}")
+            unverified_items = conn.execute(
+                text(
+                    "select count(*) from study_session_items si "
+                    "join questions q on q.id = si.question_id "
+                    "where si.session_id = :sid and q.grounded is not true"
+                ),
+                {"sid": session_id},
+            ).scalar_one()
+            if unverified_items:
+                raise HTTPException(
+                    409,
+                    f"study session contains {unverified_items} unverified legacy question(s); "
+                    "cancel it and schedule a new session",
+                )
             session_rows = conn.execute(
                 text(
                     "select q.id as question_id, q.concept_id, c.name as concept_name, "
