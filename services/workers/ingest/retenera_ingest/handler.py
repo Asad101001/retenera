@@ -229,15 +229,15 @@ class IngestHandler:
             )
 
         enqueue(
-                conn,
-                make_event(
-                    DocumentEmbedded(
-                        document_id=payload.document_id,
-                        chunk_count=len(items),
-                    ),
-                    user_id=event.user_id,
+            conn,
+            make_event(
+                DocumentEmbedded(
+                    document_id=payload.document_id,
+                    chunk_count=len(items),
                 ),
-            )
+                user_id=event.user_id,
+            ),
+        )
 
     def on_document_chunked(self, conn: Connection, event: Event) -> None:
         """Direct single-connection entry point (used in unit/mock tests)."""
