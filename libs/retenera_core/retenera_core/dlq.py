@@ -75,6 +75,21 @@ def send_to_dlq(
     log.warning("event_sent_to_dlq", stream=dlq, error=error[:200], attempts=attempts)
 
 
+_REPLAY_DLQ_ENTRY = """
+local fields = {}
+for i = 3, #ARGV, 2 do
+    table.insert(fields, ARGV[i])
+    table.insert(fields, ARGV[i + 1])
+end
+local replay_id = redis.call('XADD', KEYS[1], '*', unpack(fields))
+redis.call('XDEL', KEYS[2], ARGV[1])
+if ARGV[2] ~= '' then
+    redis.call('HDEL', KEYS[3], ARGV[2])
+end
+return replay_id
+"""
+
+
 def replay_dlq(
     redis: Redis[str],
     original_stream: str,
@@ -88,13 +103,16 @@ def replay_dlq(
     dlq = dlq_stream(original_stream)
     entries = redis.xrange(dlq, count=batch)
     replayed = 0
+    mapping_key = f"{dlq}:source_ids"
     for msg_id, fields in entries:
         replay_fields = {k: v for k, v in fields.items() if not k.startswith("dlq_")}
-        redis.xadd(original_stream, replay_fields)
-        redis.xdel(dlq, msg_id)
-        source_id = fields.get("dlq_source_id")
-        if source_id:
-            redis.hdel(f"{dlq}:source_ids", source_id)
+        source_id = fields.get("dlq_source_id", "")
+        args: list[str] = [msg_id, source_id]
+        for key, value in replay_fields.items():
+            args.extend((key, value))
+        redis.eval(  # type: ignore[no-untyped-call]
+            _REPLAY_DLQ_ENTRY, 3, original_stream, dlq, mapping_key, *args
+        )
         replayed += 1
     if replayed:
         log.info("dlq_replayed", stream=original_stream, count=replayed)
