@@ -73,6 +73,14 @@ manual repair.
 
 ## 4. Grounded question verification
 
+Existing sessions can contain questions created before grounding verification was
+introduced. If `GET /due?session_id=...` returns HTTP 409 with an unverified legacy
+question warning, do not complete the session manually or mark those cards grounded.
+Cancel the affected session through `POST /agent/sessions/{session_id}/cancel`, then
+schedule a fresh session. The completion invariant intentionally counts every assigned
+item; silently hiding an unverified item would otherwise leave a session that cannot
+complete.
+
 LLM-authored question answers are checked twice before being stored as grounded:
 source-overlap validation and local NLI entailment against the source passage together
 with the proposed question. A failed or unavailable verifier does not approve the card.
