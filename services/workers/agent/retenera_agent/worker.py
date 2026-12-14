@@ -314,7 +314,8 @@ class AgentWorker:
                 "lease_owner = null, lease_expires_at = null, lease_token = null, "
                 "run_after = now() + make_interval(secs => :backoff_s), "
                 "updated_at = now() "
-                "where id = :id and status = 'running' and lease_token = :tok"
+                "where id = :id and status = 'running' and lease_token = :tok "
+                "and lease_expires_at > now()"
             ),
             {
                 "st": next_status,
