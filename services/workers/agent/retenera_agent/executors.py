@@ -193,7 +193,11 @@ def run_external_inference(
             and is_grounded(prompt, prep.context, min_overlap=0.2)
             and is_grounded(answer, prep.context)
         ):
-            score = _ml_entailment_score(ml_base_url, prep.context[:3000], answer)
+            score = _ml_entailment_score(
+                ml_base_url,
+                f"Source material:\\n{prep.context[:3000]}\\nQuestion: {prompt}",
+                answer,
+            )
             if score >= 0.7:
                 prep.generated_prompt = prompt
                 prep.generated_answer = answer
