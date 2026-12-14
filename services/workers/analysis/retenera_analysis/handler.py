@@ -156,6 +156,8 @@ class AnalysisHandler:
                     )
                     question_count += 1
 
+        unique_concepts = len(document_concept_ids)
+
         # Relationships are intentionally not inferred from concept ordering or
         # generic dependency cues. Add edges only when extraction returns an explicit,
         # source-grounded relation with its own evidence span.
