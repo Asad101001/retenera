@@ -25,7 +25,7 @@ Retenera is an actively hardened, single-user engineering project—not a produc
 
 The values in `.env.example` are development defaults, not production secrets. Replace them before sharing a machine or enabling integrations. Configure `GROQ_API_KEY` or `GEMINI_API_KEY` only when you want hosted LLM-backed concept and question authoring. The local ML service downloads model weights on first start and can be CPU- and disk-intensive.
 
-The current application scope is one configured owner. Multi-user isolation, public deployment, and production secret management are not claimed as implemented.
+The current application scope is one configured owner. Multi-user isolation, public deployment, and production secret management are not claimed as implemented. Only questions marked as grounded are offered for review or counted as available; unverified legacy cards remain hidden until they are regenerated or independently verified. Agent-generated quizzes use a source-sentence cloze fallback, or require the local NLI model to entail the proposed answer before the card is marked grounded.
 
 ## How the pipeline fits together
 
