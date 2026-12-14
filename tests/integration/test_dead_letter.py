@@ -8,6 +8,7 @@ from sqlalchemy import Connection, Engine, text
 import retenera_ingest.handler as ingest_handler
 from retenera_core.dlq import replay_dlq, send_to_dlq
 from retenera_core.events import DocumentChunked, Event, make_event
+from retenera_ingest.handler import IngestHandler
 from retenera_core.outbox import enqueue
 from retenera_core.streams import DeadLetter, StreamConsumer
 from retenera_relay.relay import Relay
@@ -41,6 +42,49 @@ def _chunked_document(engine: Engine) -> UUID:
             ),
         )
     return UUID(str(doc_id))
+
+
+def test_stale_embedding_commit_cannot_overwrite_completed_document(
+    clean: None,
+    engine: Engine,
+    blobstore: object,
+) -> None:
+    doc_id = _chunked_document(engine)
+    with engine.begin() as conn:
+        chunk_id = conn.execute(
+            text("select id from chunks where document_id = :d"), {"d": doc_id}
+        ).scalar_one()
+        conn.execute(
+            text(
+                "update chunks set embedding = cast(:vec as vector) where id = :id"
+            ),
+            {"vec": "[" + ",".join(["0.1"] * 384) + "]", "id": chunk_id},
+        )
+        conn.execute(
+            text("update documents set status = 'EMBEDDED' where id = :id"),
+            {"id": doc_id},
+        )
+
+    event = make_event(
+        DocumentChunked(document_id=doc_id, chunk_count=1, text_key="t"), user_id=USER
+    )
+    handler = IngestHandler(blobstore)  # type: ignore[arg-type]
+    inferred = (DocumentChunked.model_validate(event.payload), [(chunk_id, "hello world")], [[0.9] * 384])
+    with engine.begin() as conn:
+        handler.commit_chunked(conn, event, inferred)
+
+    assert _scalar(
+        engine,
+        "select embedding[1] from chunks where id = :id",
+        id=chunk_id,
+    ) == pytest.approx(0.1)
+    assert (
+        _scalar(
+            engine,
+            "select count(*) from outbox where event_type = 'document.embedded'",
+        )
+        == 0
+    )
 
 
 def test_dead_lettered_event_can_be_replayed_and_then_succeeds(
