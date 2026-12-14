@@ -299,7 +299,8 @@ def _commit_review_concept(
         text(
             "update question_schedule set due_at = least(due_at, now()) "
             "where user_id = :u and question_id in "
-            "(select id from questions where user_id = :u and concept_id = :cid)"
+            "(select id from questions where user_id = :u and concept_id = :cid "
+            "and grounded is true)"
         ),
         {"u": user_id, "cid": concept_id},
     ).rowcount
