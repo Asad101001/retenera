@@ -168,7 +168,7 @@ def generate_candidates(
             "join concepts c on c.id = q.concept_id "
             "left join learner_state ls on ls.user_id = c.user_id and ls.concept_id = c.id "
             "where s.user_id = :u and q.user_id = :u and c.user_id = :u "
-            "and s.due_at <= :now "
+            "and s.due_at <= :now and q.grounded is true "
             "group by q.concept_id, c.name order by due_count desc, c.name limit 20"
         ),
         {"u": user_id, "now": now},
