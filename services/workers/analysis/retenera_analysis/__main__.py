@@ -28,7 +28,7 @@ def main() -> None:
             GeminiProvider(cfg.gemini_api_key, cfg.gemini_model, cfg.llm_timeout_seconds)
         )
     gateway = LLMGateway(providers, redis=redis_client)
-    handler = AnalysisHandler(gateway=gateway)
+    handler = AnalysisHandler(gateway=gateway, ml_base_url=cfg.ml_base_url)
 
     consumer = StreamConsumer(
         redis_client=redis_client,

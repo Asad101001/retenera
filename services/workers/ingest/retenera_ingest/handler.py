@@ -55,13 +55,15 @@ class IngestHandler:
         """Extract raw text from the uploaded PDF."""
         payload = DocumentUploaded.model_validate(event.payload)
         row = conn.execute(
-            text("select status, object_key from documents where id = :id"),
+            text("select status, object_key, dlq_event_type from documents where id = :id"),
             {"id": payload.document_id},
         ).one_or_none()
         if row is None:
             log.warning("document_missing", document_id=str(payload.document_id))
             return
-        if row.status != "UPLOADED":
+        if row.status != "UPLOADED" and not (
+            row.status == "DLQ" and row.dlq_event_type == "document.uploaded"
+        ):
             log.info("document_already_advanced", document_id=str(payload.document_id))
             return
         data = self.blobstore.get(row.object_key)
@@ -77,6 +79,7 @@ class IngestHandler:
                 str(exc),
                 stage="extract",
                 expected_status="UPLOADED",
+                expected_dlq_event_type="document.uploaded",
             )
             return
         text_key = f"text/{payload.document_id}.txt"
@@ -84,9 +87,10 @@ class IngestHandler:
         self.blobstore.put(text_key, body.encode("utf-8"), "text/plain; charset=utf-8")
         updated = conn.execute(
             text(
-                "update documents set status = 'EXTRACTED', page_count = :pages, "
-                "char_count = :chars, text_key = :text_key, updated_at = now() "
-                "where id = :id and status = 'UPLOADED'"
+                "update documents set status = 'EXTRACTED', dlq_event_type = null, "
+                "page_count = :pages, char_count = :chars, text_key = :text_key, "
+                "updated_at = now() where id = :id and (status = 'UPLOADED' or "
+                "(status = 'DLQ' and dlq_event_type = 'document.uploaded'))"
             ),
             {
                 "pages": len(pages),
@@ -113,13 +117,15 @@ class IngestHandler:
         """Chunk the extracted text with page-exact boundaries and store chunks."""
         payload = DocumentExtracted.model_validate(event.payload)
         row = conn.execute(
-            text("select status, text_key from documents where id = :id"),
+            text("select status, text_key, dlq_event_type from documents where id = :id"),
             {"id": payload.document_id},
         ).one_or_none()
         if row is None:
             log.warning("document_missing", document_id=str(payload.document_id))
             return
-        if row.status != "EXTRACTED":
+        if row.status != "EXTRACTED" and not (
+            row.status == "DLQ" and row.dlq_event_type == "document.extracted"
+        ):
             log.info("document_skip_chunk", status=row.status, document_id=str(payload.document_id))
             return
         raw = self.blobstore.get(row.text_key).decode("utf-8")
@@ -133,6 +139,7 @@ class IngestHandler:
                 "no chunks produced",
                 stage="chunk",
                 expected_status="EXTRACTED",
+                expected_dlq_event_type="document.extracted",
             )
             return
 
@@ -155,8 +162,9 @@ class IngestHandler:
 
         updated = conn.execute(
             text(
-                "update documents set status = 'CHUNKED', updated_at = now() "
-                "where id = :id and status = 'EXTRACTED'"
+                "update documents set status = 'CHUNKED', dlq_event_type = null, "
+                "updated_at = now() where id = :id and (status = 'EXTRACTED' or "
+                "(status = 'DLQ' and dlq_event_type = 'document.extracted'))"
             ),
             {"id": payload.document_id},
         ).rowcount
@@ -179,10 +187,13 @@ class IngestHandler:
         """Short TX 1: load chunks eligible for embedding before calling ML service."""
         payload = DocumentChunked.model_validate(event.payload)
         doc = conn.execute(
-            text("select status from documents where id = :id"),
+            text("select status, dlq_event_type from documents where id = :id"),
             {"id": payload.document_id},
         ).one_or_none()
-        if doc is not None and doc.status not in ("CHUNKED", "DLQ"):
+        if doc is None or not (
+            doc.status == "CHUNKED"
+            or (doc.status == "DLQ" and doc.dlq_event_type == "document.chunked")
+        ):
             return None
         rows = conn.execute(
             text("select id, seq, text from chunks where document_id = :doc_id order by seq"),
@@ -228,8 +239,10 @@ class IngestHandler:
         payload, items, embeddings = inferred
         updated = conn.execute(
             text(
-                "update documents set status = 'EMBEDDED', error = null, updated_at = now() "
-                "where id = :id and status in ('CHUNKED', 'DLQ')"
+                "update documents set status = 'EMBEDDED', dlq_event_type = null, "
+                "error = null, updated_at = now() where id = :id and "
+                "(status = 'CHUNKED' or "
+                "(status = 'DLQ' and dlq_event_type = 'document.chunked'))"
             ),
             {"id": payload.document_id},
         ).rowcount
@@ -282,14 +295,21 @@ class IngestHandler:
         error: str,
         stage: str,
         expected_status: str,
+        expected_dlq_event_type: str,
     ) -> None:
         updated = conn.execute(
             text(
-                "update documents set status = 'FAILED', error = :error, "
-                "attempts = attempts + 1, updated_at = now() "
-                "where id = :id and status = :expected_status"
+                "update documents set status = 'FAILED', dlq_event_type = null, "
+                "error = :error, attempts = attempts + 1, updated_at = now() "
+                "where id = :id and (status = :expected_status or "
+                "(status = 'DLQ' and dlq_event_type = :expected_dlq_event_type))"
             ),
-            {"error": error, "id": document_id, "expected_status": expected_status},
+            {
+                "error": error,
+                "id": document_id,
+                "expected_status": expected_status,
+                "expected_dlq_event_type": expected_dlq_event_type,
+            },
         ).rowcount
         if updated:
             enqueue(
@@ -305,10 +325,31 @@ class IngestHandler:
         raw_id = event.payload.get("document_id")
         if raw_id is None:
             return
+        try:
+            document_id = UUID(str(raw_id))
+        except (TypeError, ValueError):
+            log.warning("dead_letter_invalid_document_id", event_type=event.type)
+            return
+
+        expected_status = {
+            "document.uploaded": "UPLOADED",
+            "document.extracted": "EXTRACTED",
+            "document.chunked": "CHUNKED",
+        }.get(event.type)
+        if expected_status is None:
+            return
+
         conn.execute(
             text(
-                "update documents set status = 'DLQ', error = :error, updated_at = now() "
-                "where id = :id and status not in ('EMBEDDED', 'FAILED')"
+                "update documents set status = 'DLQ', dlq_event_type = :event_type, "
+                "error = :error, updated_at = now() where id = :id and ("
+                "status = :expected_status or "
+                "(status = 'DLQ' and dlq_event_type = :event_type))"
             ),
-            {"error": f"dead-lettered: {error}"[:500], "id": raw_id},
+            {
+                "event_type": event.type,
+                "expected_status": expected_status,
+                "error": f"dead-lettered: {error}"[:500],
+                "id": document_id,
+            },
         )

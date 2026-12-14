@@ -44,12 +44,14 @@ class AgentWorker:
         engine: Engine,
         *,
         gateway: LLMGateway | None = None,
+        ml_base_url: str = "http://localhost:8001",
         worker_id: str | None = None,
         lease_seconds: int = 60,
         poll_seconds: float = 0.5,
     ) -> None:
         self.engine = engine
         self.gateway = gateway
+        self.ml_base_url = ml_base_url.rstrip("/")
         self.worker_id = worker_id or f"agent-{platform.node() or 'host'}-{os.getpid()}"
         self.lease_seconds = lease_seconds
         self.poll_seconds = poll_seconds
@@ -217,7 +219,7 @@ class AgentWorker:
         )
         hb_thread.start()
         try:
-            prep = run_external_inference(prep, self.gateway)
+            prep = run_external_inference(prep, self.gateway, ml_base_url=self.ml_base_url)
             if hb_lost.is_set():
                 raise LeaseLostError(f"lease lost before commit for job {job.id}")
             with self.engine.begin() as conn:

@@ -194,6 +194,7 @@ def test_stale_stage_failure_cannot_regress_advanced_document(
             "late extraction error",
             stage="extract",
             expected_status="UPLOADED",
+            expected_dlq_event_type="document.uploaded",
         )
 
     with engine.connect() as conn:
@@ -361,7 +362,10 @@ def test_full_phase2_pipeline_uploaded_to_embedded(
 
 
 def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
-    clean: None, engine: Engine, redis_client: "redis_lib.Redis[str]"
+    clean: None,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from uuid import UUID, uuid4
 
@@ -418,6 +422,7 @@ def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
                 ),
             )
 
+    monkeypatch.setattr("retenera_analysis.extractor._ml_entailment_score", lambda *_: 0.95)
     handler = AnalysisHandler(gateway=_Gateway())  # type: ignore[arg-type]
     consumer = StreamConsumer(
         redis_client=redis_client,
@@ -465,7 +470,10 @@ def test_analysis_llm_runs_outside_database_transaction_and_commits_once(
 
 
 def test_malformed_llm_output_remains_pending_and_retries(
-    clean: None, engine: Engine, redis_client: "redis_lib.Redis[str]"
+    clean: None,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from uuid import UUID, uuid4
 
@@ -519,6 +527,7 @@ def test_malformed_llm_output_remains_pending_and_retries(
         def generate(self, *args: Any, **kwargs: Any) -> LLMResponse:
             return self.responses.pop(0)
 
+    monkeypatch.setattr("retenera_analysis.extractor._ml_entailment_score", lambda *_: 0.95)
     handler = AnalysisHandler(gateway=_Gateway())  # type: ignore[arg-type]
     consumer = StreamConsumer(
         redis_client=redis_client,
@@ -575,7 +584,7 @@ def test_malformed_llm_output_remains_pending_and_retries(
 
 
 def test_analysis_does_not_infer_edges_from_adjacent_concepts_or_generic_cues(
-    clean: None, engine: Engine
+    clean: None, engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from uuid import UUID, uuid4
 
@@ -633,6 +642,7 @@ def test_analysis_does_not_infer_edges_from_adjacent_concepts_or_generic_cues(
                 )
             return LLMResponse(provider="test", model="test-model", content=content)
 
+    monkeypatch.setattr("retenera_analysis.extractor._ml_entailment_score", lambda *_: 0.95)
     handler = AnalysisHandler(gateway=_Gateway())  # type: ignore[arg-type]
     event = make_event(
         DocumentEmbedded(document_id=document_id, chunk_count=2),

@@ -134,6 +134,20 @@ def get_due(
                 raise HTTPException(404, "study session not found")
             if session_row.status in {"completed", "cancelled", "abandoned"}:
                 raise HTTPException(409, f"study session is {session_row.status}")
+            unverified_items = conn.execute(
+                text(
+                    "select count(*) from study_session_items si "
+                    "join questions q on q.id = si.question_id "
+                    "where si.session_id = :sid and q.grounded is not true"
+                ),
+                {"sid": session_id},
+            ).scalar_one()
+            if unverified_items:
+                raise HTTPException(
+                    409,
+                    f"study session contains {unverified_items} unverified legacy question(s); "
+                    "cancel it and schedule a new session",
+                )
             session_rows = conn.execute(
                 text(
                     "select q.id as question_id, q.concept_id, c.name as concept_name, "
@@ -142,7 +156,7 @@ def get_due(
                     "join questions q on q.id = si.question_id and q.user_id = :u "
                     "join concepts c on c.id = q.concept_id and c.user_id = :u "
                     "left join question_schedule s on s.question_id = q.id and s.user_id = :u "
-                    "where si.session_id = :sid "
+                    "where si.session_id = :sid and q.grounded is true "
                     "and not exists ("
                     "  select 1 from attempts a "
                     "  where a.user_id = :u and a.session_id = :sid and a.question_id = q.id"
@@ -190,7 +204,10 @@ def submit_attempt(body: AttemptIn, request: Request) -> Any:
     attempt_id = body.attempt_id or uuid4()
     with request.app.state.engine.begin() as conn:
         question = conn.execute(
-            text("select concept_id from questions where id = :q and user_id = :u"),
+            text(
+                "select concept_id from questions where id = :q and user_id = :u "
+                "and grounded is true"
+            ),
             {"q": body.question_id, "u": cfg.default_user_id},
         ).one_or_none()
         if question is None:

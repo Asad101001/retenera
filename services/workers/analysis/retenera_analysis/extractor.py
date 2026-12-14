@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
+
 from retenera_core.llm import LLMGateway
 from retenera_core.logging import get_logger
 
@@ -361,6 +363,20 @@ def _stems(text: str) -> set[str]:
     return {_stem(t) for t in re.findall(r"[a-z0-9]{3,}", text.lower()) if t not in _STOPWORDS}
 
 
+def _ml_entailment_score(ml_base_url: str, premise: str, hypothesis: str) -> float:
+    """Return the local NLI model's entailment probability for one answer."""
+    with httpx.Client(base_url=ml_base_url.rstrip("/"), timeout=15.0) as client:
+        response = client.post("/entail", json={"premise": premise, "hypotheses": [hypothesis]})
+        response.raise_for_status()
+        scores = response.json().get("entailment_probs")
+    if not isinstance(scores, list) or len(scores) != 1:
+        raise ValueError("ML entailment response has an invalid shape")
+    score = float(scores[0])
+    if not 0.0 <= score <= 1.0:
+        raise ValueError("ML entailment score is outside [0, 1]")
+    return score
+
+
 def _grounding_detail(item: ExtractedConcept, source_text: str) -> str | None:
     """Return a short provenance note if name, question and answer trace to the source.
 
@@ -495,6 +511,8 @@ def extract_with_llm(
     gateway: LLMGateway | None,
     *,
     document_id: str = "",
+    ml_base_url: str = "http://ml:8001",
+    entailment_threshold: float = 0.7,
 ) -> list[ExtractedConcept]:
     """Extract concepts and questions with the LLM; validated and grounded in *text*.
 
@@ -556,8 +574,25 @@ def extract_with_llm(
         if detail is None:
             rejected += 1
             continue
+        try:
+            entailment = _ml_entailment_score(
+                ml_base_url,
+                f"Source material:\\n{text[:3000]}\\nQuestion: {candidate.question_prompt}",
+                candidate.question_answer,
+            )
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            log.warning(
+                "llm_extraction_entailment_unavailable",
+                document_id=document_id,
+                model=resp.model,
+                error=str(exc)[:150],
+            )
+            raise LLMExtractionError("source answer could not be semantically verified") from exc
+        if entailment < entailment_threshold:
+            rejected += 1
+            continue
         candidate.grounded = True
-        candidate.grounding_detail = detail
+        candidate.grounding_detail = f"{detail}; NLI entailment {entailment:.2f}"
         summary_stems = _stems(candidate.summary)
         if (
             not summary_stems

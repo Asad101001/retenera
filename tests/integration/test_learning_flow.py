@@ -80,8 +80,8 @@ def _seed(engine: Engine, concepts: int = 2, questions_each: int = 2) -> list[UU
                 ids.append(
                     conn.execute(
                         text(
-                            "insert into questions (user_id, concept_id, prompt, answer) "
-                            "values (:u, :c, :p, :a) returning id"
+                            "insert into questions (user_id, concept_id, prompt, answer, grounded) "
+                            "values (:u, :c, :p, :a, true) returning id"
                         ),
                         {"u": USER, "c": concept_id, "p": f"Q{c}.{q}", "a": f"A{c}.{q}"},
                     ).scalar_one()
@@ -122,6 +122,29 @@ def test_new_questions_are_offered_up_to_the_new_card_limit(
     assert all(item["is_new"] for item in due)
     assert len(client.get("/due", params={"limit": 20, "max_new": 8}).json()) == 8
     assert client.get("/due", params={"limit": 20, "max_new": 0}).json() == []
+
+
+def test_unverified_questions_are_excluded_from_reviews_and_counts(
+    client: TestClient, engine: Engine
+) -> None:
+    first, second = _seed(engine, concepts=1, questions_each=2)
+    with engine.begin() as conn:
+        concept_id = conn.execute(
+            text("select concept_id from questions where id = :q"), {"q": first}
+        ).scalar_one()
+        unverified = conn.execute(
+            text(
+                "insert into questions (user_id, concept_id, prompt, answer) "
+                "values (:u, :c, 'Unsupported question', 'Unsupported answer') returning id"
+            ),
+            {"u": USER, "c": concept_id},
+        ).scalar_one()
+
+    due = client.get("/due", params={"limit": 10}).json()
+    assert {item["question_id"] for item in due} == {str(first), str(second)}
+    assert str(unverified) not in {item["question_id"] for item in due}
+    assert client.get("/summary").json()["new_available"] == 2
+    assert _answer(client, unverified, 5).status_code == 404
 
 
 def test_attempt_updates_schedule_and_mastery_through_the_learner(

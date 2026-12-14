@@ -25,7 +25,9 @@ def main() -> None:
             GeminiProvider(cfg.gemini_api_key, cfg.gemini_model, cfg.llm_timeout_seconds)
         )
     gateway = LLMGateway(providers, redis=redis_client)
-    worker = AgentWorker(make_engine(cfg.database_url), gateway=gateway)
+    worker = AgentWorker(
+        make_engine(cfg.database_url), gateway=gateway, ml_base_url=cfg.ml_base_url
+    )
 
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

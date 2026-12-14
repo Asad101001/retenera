@@ -56,18 +56,23 @@ def client(
 
 def _seed_concept_with_questions(engine: Engine, count: int = 2) -> tuple[UUID, list[UUID]]:
     with engine.begin() as conn:
+        concept_name = f"Concept-{uuid4().hex[:6]}"
         cid = conn.execute(
             text(
                 "insert into concepts (user_id, name, summary) "
-                "values (:u, :n, 'summary') returning id"
+                "values (:u, :n, :summary) returning id"
             ),
-            {"u": USER, "n": f"Concept-{uuid4().hex[:6]}"},
+            {
+                "u": USER,
+                "n": concept_name,
+                "summary": f"{concept_name} appears in the source material for review.",
+            },
         ).scalar_one()
         qids = [
             conn.execute(
                 text(
-                    "insert into questions (user_id, concept_id, prompt, answer) "
-                    "values (:u, :c, :p, 'A') returning id"
+                    "insert into questions (user_id, concept_id, prompt, answer, grounded) "
+                    "values (:u, :c, :p, 'A', true) returning id"
                 ),
                 {"u": USER, "c": cid, "p": f"Q-{i}"},
             ).scalar_one()
@@ -132,6 +137,42 @@ def _apply_attempt_event(
             user_id=USER,
         )
         LearnerHandler().on_attempt_submitted(conn, ev)
+
+
+def test_legacy_session_with_unverified_questions_is_blocked_and_cancellable(
+    client: TestClient, engine: Engine
+) -> None:
+    concept_id, _ = _seed_concept_with_questions(engine, count=1)
+    with engine.begin() as conn:
+        question_id = conn.execute(
+            text(
+                "insert into questions (user_id, concept_id, prompt, answer) "
+                "values (:u, :c, 'Legacy unverified question', 'Legacy answer') returning id"
+            ),
+            {"u": USER, "c": concept_id},
+        ).scalar_one()
+        session_id = conn.execute(
+            text(
+                "insert into study_sessions "
+                "(user_id, concept_id, due_questions, scheduled_for, status) "
+                "values (:u, :c, 1, now(), 'scheduled') returning id"
+            ),
+            {"u": USER, "c": concept_id},
+        ).scalar_one()
+        conn.execute(
+            text(
+                "insert into study_session_items (session_id, question_id, seq) values (:s, :q, 0)"
+            ),
+            {"s": session_id, "q": question_id},
+        )
+
+    due = client.get("/due", params={"session_id": str(session_id)})
+    assert due.status_code == 409
+    assert "unverified legacy question" in due.json()["detail"]
+
+    cancelled = client.post(f"/agent/sessions/{session_id}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
 
 
 def test_session_completion_invariants_enforced_at_api_and_db(
@@ -286,6 +327,15 @@ def test_generate_quiz_attribution_requires_attempting_generated_question(
             payload={"concept_id": str(cid)},
         )
     generated_q = UUID(res["question_id"])
+    with engine.connect() as conn:
+        grounded_row = conn.execute(
+            text("select grounded, grounding_detail, prompt, answer from questions where id = :q"),
+            {"q": generated_q},
+        ).one()
+    assert grounded_row.grounded is True
+    assert grounded_row.grounding_detail.startswith("deterministic_cloze:")
+    assert "_____" in grounded_row.prompt
+    assert grounded_row.answer == "Concept" or grounded_row.answer.startswith("Concept-")
     base = datetime.now(UTC)
 
     # 1. Answering the pre-existing question must NOT credit generate_quiz

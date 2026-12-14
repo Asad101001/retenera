@@ -6,8 +6,15 @@ import redis as redis_lib
 from sqlalchemy import Connection, Engine, text
 
 import retenera_ingest.handler as ingest_handler
+from retenera_core.blobstore import FilesystemBlobStore
 from retenera_core.dlq import replay_dlq, send_to_dlq
-from retenera_core.events import DocumentChunked, Event, make_event
+from retenera_core.events import (
+    DocumentChunked,
+    DocumentExtracted,
+    DocumentUploaded,
+    Event,
+    make_event,
+)
 from retenera_core.outbox import enqueue
 from retenera_core.streams import DeadLetter, StreamConsumer
 from retenera_ingest.handler import IngestHandler
@@ -47,7 +54,7 @@ def _chunked_document(engine: Engine) -> UUID:
 def test_stale_embedding_commit_cannot_overwrite_completed_document(
     clean: None,
     engine: Engine,
-    blobstore: object,
+    blobstore: FilesystemBlobStore,
 ) -> None:
     doc_id = _chunked_document(engine)
     with engine.begin() as conn:
@@ -66,7 +73,7 @@ def test_stale_embedding_commit_cannot_overwrite_completed_document(
     event = make_event(
         DocumentChunked(document_id=doc_id, chunk_count=1, text_key="t"), user_id=USER
     )
-    handler = IngestHandler(blobstore)  # type: ignore[arg-type]
+    handler = IngestHandler(blobstore)
     inferred = (
         DocumentChunked.model_validate(event.payload),
         [(chunk_id, "hello world")],
@@ -75,11 +82,14 @@ def test_stale_embedding_commit_cannot_overwrite_completed_document(
     with engine.begin() as conn:
         handler.commit_chunked(conn, event, inferred)
 
-    assert _scalar(
-        engine,
-        "select embedding[1] from chunks where id = :id",
-        id=chunk_id,
-    ) == pytest.approx(0.1)
+    embedding = str(
+        _scalar(
+            engine,
+            "select embedding::text from chunks where id = :id",
+            id=chunk_id,
+        )
+    )
+    assert embedding.startswith("[0.1,0.1")
     assert (
         _scalar(
             engine,
@@ -89,16 +99,189 @@ def test_stale_embedding_commit_cannot_overwrite_completed_document(
     )
 
 
+def test_uploaded_event_dead_letter_can_be_replayed_at_its_original_stage(
+    clean: None,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    blobstore: FilesystemBlobStore,
+    lecture_pdf: bytes,
+) -> None:
+    object_key = "raw/replay-upload.pdf"
+    blobstore.put(object_key, lecture_pdf, "application/pdf")
+    with engine.begin() as conn:
+        doc_id = conn.execute(
+            text(
+                "insert into documents (user_id, filename, content_type, content_hash, "
+                "object_key, size_bytes, status) values (:u, 'replay.pdf', "
+                "'application/pdf', 'replay-upload-hash', :key, :size, 'UPLOADED') "
+                "returning id"
+            ),
+            {"u": USER, "key": object_key, "size": len(lecture_pdf)},
+        ).scalar_one()
+
+    event = make_event(
+        DocumentUploaded(
+            document_id=doc_id,
+            object_key=object_key,
+            filename="replay.pdf",
+            content_hash="replay-upload-hash",
+        ),
+        user_id=USER,
+    )
+    handler = IngestHandler(blobstore)
+
+    with engine.begin() as conn:
+        handler.on_dead_letter(conn, event, "temporary upload-stage failure")
+    assert _scalar(engine, "select status from documents where id = :d", d=doc_id) == "DLQ"
+    assert (
+        _scalar(engine, "select dlq_event_type from documents where id = :d", d=doc_id)
+        == "document.uploaded"
+    )
+
+    send_to_dlq(
+        redis_client,
+        "events.document",
+        {"event": event.model_dump_json()},
+        "temporary upload-stage failure",
+        3,
+        source_message_id="upload-replay-source",
+    )
+    assert replay_dlq(redis_client, "events.document") == 1
+    consumer = StreamConsumer(
+        redis_client=redis_client,
+        engine=engine,
+        stream="events.document",
+        group="ingest-upload-replay",
+        consumer="upload-replay-worker",
+        handlers={"document.uploaded": handler.on_document_uploaded},
+        on_dead_letter=handler.on_dead_letter,
+        claim_idle_ms=0,
+    )
+    consumer.ensure_group()
+    assert consumer.run_once(block=False) == 1
+    assert consumer.pending_count() == 0
+
+    assert _scalar(engine, "select status from documents where id = :d", d=doc_id) == "EXTRACTED"
+    assert _scalar(engine, "select dlq_event_type from documents where id = :d", d=doc_id) is None
+    assert (
+        _scalar(
+            engine,
+            "select count(*) from outbox where event_type = 'document.extracted' "
+            "and payload->'payload'->>'document_id' = :id",
+            id=str(doc_id),
+        )
+        == 1
+    )
+
+
+def test_extracted_event_dead_letter_can_be_replayed_at_its_original_stage(
+    clean: None,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    blobstore: FilesystemBlobStore,
+) -> None:
+    text_key = "text/replay-extracted.txt"
+    body = "TCP provides reliable byte-stream delivery.\n\nUDP is connectionless."
+    blobstore.put(text_key, body.encode("utf-8"), "text/plain")
+    with engine.begin() as conn:
+        doc_id = conn.execute(
+            text(
+                "insert into documents (user_id, filename, content_type, content_hash, "
+                "object_key, size_bytes, status, text_key) values (:u, 'replay.pdf', "
+                "'application/pdf', 'replay-extracted-hash', 'raw/replay-extracted.pdf', "
+                "1, 'EXTRACTED', :text_key) returning id"
+            ),
+            {"u": USER, "text_key": text_key},
+        ).scalar_one()
+
+    event = make_event(
+        DocumentExtracted(
+            document_id=doc_id,
+            page_count=1,
+            char_count=len(body),
+            text_key=text_key,
+        ),
+        user_id=USER,
+    )
+    handler = IngestHandler(blobstore)
+
+    with engine.begin() as conn:
+        handler.on_dead_letter(conn, event, "temporary extraction-stage failure")
+    assert _scalar(engine, "select status from documents where id = :d", d=doc_id) == "DLQ"
+    assert (
+        _scalar(engine, "select dlq_event_type from documents where id = :d", d=doc_id)
+        == "document.extracted"
+    )
+
+    send_to_dlq(
+        redis_client,
+        "events.document",
+        {"event": event.model_dump_json()},
+        "temporary extraction-stage failure",
+        3,
+        source_message_id="extracted-replay-source",
+    )
+    assert replay_dlq(redis_client, "events.document") == 1
+    consumer = StreamConsumer(
+        redis_client=redis_client,
+        engine=engine,
+        stream="events.document",
+        group="ingest-extracted-replay",
+        consumer="extracted-replay-worker",
+        handlers={"document.extracted": handler.on_document_extracted},
+        on_dead_letter=handler.on_dead_letter,
+        claim_idle_ms=0,
+    )
+    consumer.ensure_group()
+    assert consumer.run_once(block=False) == 1
+    assert consumer.pending_count() == 0
+
+    assert _scalar(engine, "select status from documents where id = :d", d=doc_id) == "CHUNKED"
+    assert _scalar(engine, "select dlq_event_type from documents where id = :d", d=doc_id) is None
+    assert _scalar(engine, "select count(*) from chunks where document_id = :d", d=doc_id) >= 1
+    assert (
+        _scalar(
+            engine,
+            "select count(*) from outbox where event_type = 'document.chunked' "
+            "and payload->'payload'->>'document_id' = :id",
+            id=str(doc_id),
+        )
+        == 1
+    )
+
+
+def test_stale_dead_letter_cannot_regress_a_later_document_stage(
+    clean: None,
+    engine: Engine,
+    blobstore: FilesystemBlobStore,
+) -> None:
+    doc_id = _chunked_document(engine)
+    stale_event = Event(
+        type="document.uploaded",
+        correlation_id="stale-upload-event",
+        user_id=USER,
+        payload={"document_id": str(doc_id)},
+    )
+    handler = IngestHandler(blobstore)
+
+    with engine.begin() as conn:
+        handler.on_dead_letter(conn, stale_event, "late upload-stage failure")
+
+    assert _scalar(engine, "select status from documents where id = :d", d=doc_id) == "CHUNKED"
+    assert _scalar(engine, "select dlq_event_type from documents where id = :d", d=doc_id) is None
+    assert _scalar(engine, "select error from documents where id = :d", d=doc_id) is None
+
+
 def test_dead_lettered_event_can_be_replayed_and_then_succeeds(
     clean: None,
     engine: Engine,
     redis_client: "redis_lib.Redis[str]",
-    blobstore: object,
+    blobstore: FilesystemBlobStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(ingest_handler, "_ML_MAX_ATTEMPTS", 2)
     monkeypatch.setattr(ingest_handler, "_ML_BASE_DELAY", 0.0)
-    handler = ingest_handler.IngestHandler(blobstore)  # type: ignore[arg-type]
+    handler = ingest_handler.IngestHandler(blobstore)
     state = {"ml_up": False}
 
     def embed(texts: list[str]) -> list[list[float]]:
@@ -129,6 +312,10 @@ def test_dead_lettered_event_can_be_replayed_and_then_succeeds(
     status = _scalar(engine, "select status from documents where id = :d", d=doc_id)
     error = str(_scalar(engine, "select error from documents where id = :d", d=doc_id))
     assert status == "DLQ"
+    assert (
+        _scalar(engine, "select dlq_event_type from documents where id = :d", d=doc_id)
+        == "document.chunked"
+    )
     assert error.startswith("dead-lettered:")
 
     state["ml_up"] = True
@@ -136,6 +323,7 @@ def test_dead_lettered_event_can_be_replayed_and_then_succeeds(
     consumer.run_once(block=False)
 
     assert _scalar(engine, "select status from documents where id = :d", d=doc_id) == "EMBEDDED"
+    assert _scalar(engine, "select dlq_event_type from documents where id = :d", d=doc_id) is None
     assert redis_client.xlen("dlq.events.document") == 0
     assert consumer.pending_count() == 0
 
