@@ -4,25 +4,45 @@
     {
       "parameters": {
         "rule": {
-          "interval": [{ "field": "minutes", "minutesInterval": 5 }]
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
         }
       },
       "id": "w4-cron",
       "name": "Every 5 Minutes",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [240, 240]
+      "position": [
+        240,
+        240
+      ]
     },
     {
       "parameters": {
         "url": "={{$env.RETENERA_API_URL || 'http://api:8000'}}/agent/approvals",
-        "options": {}
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-retenera-internal-token",
+              "value": "={{ $env.INTERNAL_API_TOKEN }}"
+            }
+          ]
+        }
       },
       "id": "w4-fetch-approvals",
       "name": "Fetch Pending Approvals",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [480, 240]
+      "position": [
+        480,
+        240
+      ]
     },
     {
       "parameters": {
@@ -32,7 +52,10 @@
       "name": "Deduplicate Notifications",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [720, 240]
+      "position": [
+        720,
+        240
+      ]
     },
     {
       "parameters": {
@@ -41,8 +64,14 @@
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Title", "value": "Retenera — Approval Needed" },
-            { "name": "Tags", "value": "bell" }
+            {
+              "name": "Title",
+              "value": "Retenera — Approval Needed"
+            },
+            {
+              "name": "Tags",
+              "value": "bell"
+            }
           ]
         },
         "sendBody": true,
@@ -55,7 +84,10 @@
       "name": "Send ntfy Approval",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [960, 240]
+      "position": [
+        960,
+        240
+      ]
     },
     {
       "parameters": {
@@ -67,7 +99,10 @@
       "name": "Decision Callback Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [240, 480]
+      "position": [
+        240,
+        480
+      ]
     },
     {
       "parameters": {
@@ -75,21 +110,99 @@
         "url": "={{($env.RETENERA_API_URL || 'http://api:8000') + '/agent/actions/' + $json.body.action_id + '/decision'}}",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ decision: $json.body.decision }) }}"
+        "jsonBody": "={{ JSON.stringify({ decision: $json.body.decision }) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-retenera-internal-token",
+              "value": "={{ $env.INTERNAL_API_TOKEN }}"
+            }
+          ]
+        }
       },
       "id": "w4-post-decision",
       "name": "Forward Decision to API",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [520, 480]
+      "position": [
+        520,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst headers = $input.first().json.headers || {};\nconst expected = $env.INTERNAL_API_TOKEN || '';\nconst provided = headers['x-retenera-internal-token'] || '';\nif (!expected || !provided) {\n  throw new Error('Missing internal approval callback token');\n}\nconst expectedBytes = Buffer.from(expected);\nconst providedBytes = Buffer.from(provided);\nif (expectedBytes.length !== providedBytes.length ||\n    !crypto.timingSafeEqual(expectedBytes, providedBytes)) {\n  throw new Error('Invalid internal approval callback token');\n}\nreturn $input.all();"
+      },
+      "id": "w4-verify-token",
+      "name": "Verify Approval Callback Token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        480
+      ]
     }
   ],
   "connections": {
-    "Every 5 Minutes": { "main": [[{ "node": "Fetch Pending Approvals", "type": "main", "index": 0 }]] },
-    "Fetch Pending Approvals": { "main": [[{ "node": "Deduplicate Notifications", "type": "main", "index": 0 }]] },
-    "Deduplicate Notifications": { "main": [[{ "node": "Send ntfy Approval", "type": "main", "index": 0 }]] },
-    "Decision Callback Webhook": { "main": [[{ "node": "Forward Decision to API", "type": "main", "index": 0 }]] }
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Fetch Pending Approvals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Pending Approvals": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate Notifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate Notifications": {
+      "main": [
+        [
+          {
+            "node": "Send ntfy Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision Callback Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify Approval Callback Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Approval Callback Token": {
+      "main": [
+        [
+          {
+            "node": "Forward Decision to API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
   "active": false,
-  "settings": { "executionOrder": "v1" }
+  "settings": {
+    "executionOrder": "v1"
+  }
 }
