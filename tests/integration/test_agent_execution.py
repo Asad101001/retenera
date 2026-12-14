@@ -233,9 +233,7 @@ def test_tier1_approval_endpoints_fail_closed_without_configured_token(
         assert client.get("/agent/approvals").status_code == 503
 
 
-def test_expired_lease_cannot_commit_even_before_reclaim(
-    clean: None, engine: Engine
-) -> None:
+def test_expired_lease_cannot_commit_even_before_reclaim(clean: None, engine: Engine) -> None:
     """An expired owner is fenced even if no replacement worker has claimed the job."""
     from uuid import uuid4
 
@@ -305,9 +303,15 @@ def test_expired_lease_cannot_commit_even_before_reclaim(
     with engine.begin() as conn, pytest.raises(LeaseLostError):
         worker._mark_completed(conn, job, {"action": "review_concept"})
     with engine.connect() as conn:
-        assert conn.execute(
-            text("select status from agent_jobs where id = :id"), {"id": job_id}
-        ).scalar_one() == "running"
-        assert conn.execute(
-            text("select status from proposed_actions where id = :id"), {"id": action_id}
-        ).scalar_one() == "approved"
+        assert (
+            conn.execute(
+                text("select status from agent_jobs where id = :id"), {"id": job_id}
+            ).scalar_one()
+            == "running"
+        )
+        assert (
+            conn.execute(
+                text("select status from proposed_actions where id = :id"), {"id": action_id}
+            ).scalar_one()
+            == "approved"
+        )
