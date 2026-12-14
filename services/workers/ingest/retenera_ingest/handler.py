@@ -71,7 +71,12 @@ class IngestHandler:
             pages = extract_pdf(data)
         except ExtractionError as exc:
             self._fail(
-                conn, event, payload.document_id, str(exc), stage="extract", expected_status="UPLOADED"
+                conn,
+                event,
+                payload.document_id,
+                str(exc),
+                stage="extract",
+                expected_status="UPLOADED",
             )
             return
         text_key = f"text/{payload.document_id}.txt"
