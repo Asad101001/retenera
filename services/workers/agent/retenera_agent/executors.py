@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import json
 import re
-
-import httpx
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+import httpx
 from sqlalchemy import Connection, text
 
 from retenera_core.llm import LLMGateway, LLMUnavailableError
@@ -40,7 +39,7 @@ def _deterministic_cloze(
 ) -> tuple[str, str, str] | None:
     """Build a question by blanking the exact concept name in a source sentence."""
     pattern = re.compile(rf"(?<!\\w){re.escape(concept_name)}(?!\\w)", re.IGNORECASE)
-    sentences = re.split(r"(?<=[.!?])\\s+", context)
+    sentences = re.split(r"(?<=[.!?])\s+", context)
     candidates = [
         sentence.strip()
         for sentence in sentences
@@ -339,8 +338,9 @@ def _commit_generate_quiz(
             "grounded, grounding_detail) "
             "values (:u, :cid, :chunk_id, :prompt, :answer, 3, :idem, true, :detail) "
             "on conflict (user_id, idempotency_key) where idempotency_key is not null "
-            "do update set prompt = excluded.prompt, answer = excluded.answer, "
-            "grounded = excluded.grounded, grounding_detail = excluded.grounding_detail "
+            "do update set chunk_id = excluded.chunk_id, prompt = excluded.prompt, "
+            "answer = excluded.answer, grounded = excluded.grounded, "
+            "grounding_detail = excluded.grounding_detail "
             "returning id"
         ),
         {
