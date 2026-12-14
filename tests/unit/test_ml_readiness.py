@@ -6,7 +6,8 @@ from typing import Any
 
 
 def _load_readiness_class() -> Any:
-    source = Path(__file__).resolve().parents[2] / "services" / "ml" / "retenera_ml" / "readiness.py"
+    root = Path(__file__).resolve().parents[2]
+    source = root / "services" / "ml" / "retenera_ml" / "readiness.py"
     spec = importlib.util.spec_from_file_location("retenera_ml_readiness_test", source)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"Unable to load readiness module from {source}")
