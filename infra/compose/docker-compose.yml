@@ -143,6 +143,8 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+      ml:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9100/metrics', timeout=3)"]
       interval: 5s
@@ -173,6 +175,8 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+      ml:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9100/metrics', timeout=3)"]
       interval: 5s
@@ -195,10 +199,11 @@ services:
     volumes:
       - models_cache:/models_cache
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8001/health', timeout=5)"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8001/ready', timeout=5)"]
       interval: 10s
       timeout: 8s
-      retries: 30
+      start_period: 2m
+      retries: 45
 
   n8n:
     image: n8nio/n8n:3.5.6
