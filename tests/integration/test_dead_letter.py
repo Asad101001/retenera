@@ -43,6 +43,27 @@ def _chunked_document(engine: Engine) -> UUID:
     return UUID(str(doc_id))
 
 
+def test_stale_dead_letter_cannot_regress_advanced_document(
+    clean: None,
+    engine: Engine,
+    blobstore: object,
+) -> None:
+    doc_id = _chunked_document(engine)
+    stale_event = Event(
+        type="document.uploaded",
+        correlation_id="stale-upload-event",
+        user_id=USER,
+        payload={"document_id": str(doc_id)},
+    )
+    handler = ingest_handler.IngestHandler(blobstore)  # type: ignore[arg-type]
+
+    with engine.begin() as conn:
+        handler.on_dead_letter(conn, stale_event, "late upload failure")
+
+    assert _scalar(engine, "select status from documents where id = :d", d=doc_id) == "CHUNKED"
+    assert _scalar(engine, "select error from documents where id = :d", d=doc_id) is None
+
+
 def test_dead_lettered_event_can_be_replayed_and_then_succeeds(
     clean: None,
     engine: Engine,
