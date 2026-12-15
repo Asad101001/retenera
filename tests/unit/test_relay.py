@@ -97,6 +97,7 @@ def test_relay_signs_and_marks_webhook_delivered_after_success(
         url="http://n8n:5678/webhook/doc-ready",
         body=body,
         idempotency_key=f"{row.id}:n8n:doc_ready",
+        lease_token=uuid4(),
         attempt_count=0,
         max_attempts=5,
     )
