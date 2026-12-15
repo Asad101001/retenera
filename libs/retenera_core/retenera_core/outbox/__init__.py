@@ -141,9 +141,7 @@ def claim_due_webhook_deliveries(
     ]
 
 
-def mark_webhook_delivered(
-    conn: Connection, delivery_id: UUID, lease_token: UUID
-) -> bool:
+def mark_webhook_delivered(conn: Connection, delivery_id: UUID, lease_token: UUID) -> bool:
     """Complete a webhook only while the caller still owns its unexpired lease."""
     result = conn.execute(
         text(
@@ -211,6 +209,7 @@ def mark_webhook_failed(
         },
     )
     return "pending" if result.rowcount == 1 else "stale"
+
 
 def count_webhook_deliveries(conn: Connection, status: str) -> int:
     return int(
