@@ -117,7 +117,9 @@ def test_relay_signs_and_marks_webhook_delivered_after_success(
 
     monkeypatch.setattr(relay_mod, "claim_due_webhook_deliveries", _claim_due)
     monkeypatch.setattr(
-        relay_mod, "mark_webhook_delivered", lambda conn, did: delivered_ids.append(did)
+        relay_mod,
+        "mark_webhook_delivered",
+        lambda conn, did, token: delivered_ids.append((did, token)) or True,
     )
 
     class _OkResponse:
