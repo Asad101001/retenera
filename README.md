@@ -54,6 +54,8 @@ Document ingestion moves through `UPLOADED → EXTRACTED → CHUNKED → EMBEDDE
 
 Redis delivery is **at least once**, not exactly once. Consumers use a processed-event record and guarded database transitions to make repeated delivery safe. External side effects may still be repeated when a process fails between the external action and its database acknowledgement; use the supplied idempotency keys where supported.
 
+Outbound webhook deliveries also use at-least-once semantics. The relay assigns a fresh lease token to each claim and only accepts success/failure updates from the current unexpired owner. A crashed relay becomes reclaimable after lease expiry. Receivers should deduplicate using the `x-idempotency-key` header because a network failure after remote acceptance can still cause a retry.
+
 ---
 
 ## Architecture & Tech Stack
