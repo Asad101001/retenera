@@ -39,6 +39,38 @@ def test_publishes_each_event_once(
     assert redis_client.xlen("events.document") == 3
 
 
+def test_outbox_is_not_acknowledged_without_local_aof_fsync(
+    clean: None,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    monkeypatch: "pytest.MonkeyPatch",
+) -> None:
+    _enqueue(engine, 1)
+
+    def no_local_fsync(*args: object, **kwargs: object) -> list[int]:
+        return [0, 0]
+
+    monkeypatch.setattr(redis_client, "execute_command", no_local_fsync)
+    relay = Relay(engine, redis_client)
+    with pytest.raises(redis_lib.exceptions.RedisError, match="AOF fsync"):
+        relay.publish_batch()
+
+    with engine.connect() as conn:
+        unsent = conn.execute(
+            text("select count(*) from outbox where sent_at is null")
+        ).scalar_one()
+    assert unsent == 1
+    # The Redis write may already exist; retry semantics remain at-least-once.
+    assert redis_client.xlen("events.document") == 1
+
+
+def test_redis_confirms_local_aof_fsync(redis_client: "redis_lib.Redis[str]") -> None:
+    persistence = redis_client.info("persistence")
+    assert int(persistence["aof_enabled"]) == 1
+    local_fsynced, _replicas_fsynced = redis_client.execute_command("WAITAOF", 1, 0, 1000)
+    assert int(local_fsynced) >= 1
+
+
 def test_concurrent_relays_never_publish_duplicates(
     clean: None, engine: Engine, redis_client: "redis_lib.Redis[str]"
 ) -> None:
