@@ -1,7 +1,7 @@
 import hashlib
 import hmac
 import time
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from redis import Redis
@@ -165,7 +165,7 @@ class Relay:
                 pipe.xadd(row.stream, {"event": row.body})
             # Queue WAITAOF on the same connection as XADD: Redis waits for writes
             # issued by this connection, not arbitrary writes from another client.
-            pipe.execute_command("WAITAOF", 1, 0, 1000)
+            cast(Any, pipe).execute_command("WAITAOF", 1, 0, 1000)
             results = pipe.execute()
             # PostgreSQL must not mark an event sent until Redis confirms that
             # the corresponding stream writes have reached its local AOF.
