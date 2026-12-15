@@ -31,6 +31,7 @@ def test_relay_enqueues_durable_delivery_and_publishes_even_when_webhook_fails(
         url="http://n8n:5678/webhook/doc-ready",
         body=row.body,
         idempotency_key=f"{row.id}:n8n:doc_ready",
+        lease_token=uuid4(),
         attempt_count=0,
         max_attempts=5,
     )
@@ -143,7 +144,7 @@ def test_relay_signs_and_marks_webhook_delivered_after_success(
 
     assert r.publish_batch() == 1
     assert marked_sent == [[row.id]]
-    assert delivered_ids == [delivery.id]
+    assert delivered_ids == [(delivery.id, delivery.lease_token)]
     assert captured["headers"]["x-idempotency-key"] == delivery.idempotency_key
     ts = captured["headers"]["x-retenera-timestamp"]
     assert captured["headers"]["x-retenera-signature"] == sign_webhook_payload(
