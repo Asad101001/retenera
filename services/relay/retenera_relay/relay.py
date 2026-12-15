@@ -87,13 +87,22 @@ class Relay:
         resp.raise_for_status()
 
     def deliver_pending_webhooks(self) -> int:
-        with self.engine.begin() as conn:
-            due = claim_due_webhook_deliveries(
-                conn, self.batch, lease_seconds=self.webhook_lease_seconds
-            )
-        if not due:
-            return 0
-        for delivery in due:
+        """Claim each row immediately before its network request.
+
+        Claiming a whole batch would let later rows' leases expire while earlier
+        webhook requests are still running. One-row claims keep the lease tied to
+        the actual request while the loop remains bounded by self.batch.
+        """
+        processed = 0
+        for _ in range(self.batch):
+            with self.engine.begin() as conn:
+                due = claim_due_webhook_deliveries(
+                    conn, 1, lease_seconds=self.webhook_lease_seconds
+                )
+            if not due:
+                break
+            delivery = due[0]
+            processed += 1
             try:
                 self._send_webhook(delivery)
             except httpx.HTTPError as exc:
@@ -144,7 +153,7 @@ class Relay:
                     delivery_id=str(delivery.id),
                     destination=delivery.destination,
                 )
-        return len(due)
+        return processed
 
     def publish_batch(self) -> int:
         with self.engine.begin() as conn:
