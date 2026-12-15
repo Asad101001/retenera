@@ -1,9 +1,11 @@
 import contextlib
 import threading
+from typing import Any
 from uuid import uuid4
 
 import pytest
 import redis as redis_lib
+from redis.client import Pipeline
 from sqlalchemy import Engine, text
 
 from retenera_core.events import DocumentExtracted, DocumentUploaded, make_event
@@ -47,10 +49,14 @@ def test_outbox_is_not_acknowledged_without_local_aof_fsync(
 ) -> None:
     _enqueue(engine, 1)
 
-    def no_local_fsync(*args: object, **kwargs: object) -> list[int]:
-        return [0, 0]
+    original_execute = Pipeline.execute
 
-    monkeypatch.setattr(redis_client, "execute_command", no_local_fsync)
+    def no_local_fsync(pipeline: Pipeline, raise_on_error: bool = True) -> list[Any]:
+        results = original_execute(pipeline, raise_on_error=raise_on_error)
+        results[-1] = [0, 0]
+        return results
+
+    monkeypatch.setattr(Pipeline, "execute", no_local_fsync)
     relay = Relay(engine, redis_client)
     with pytest.raises(redis_lib.exceptions.RedisError, match="AOF fsync"):
         relay.publish_batch()
