@@ -117,6 +117,7 @@ def test_relay_enqueues_durable_delivery_and_publishes_even_when_webhook_fails(
     monkeypatch.setattr(httpx, "post", _fail_post)
 
     redis_mock = MagicMock()
+    redis_mock.pipeline.return_value.execute.return_value = [b"1-0", [1, 0]]
     r = Relay(
         _FakeEngine(),  # type: ignore[arg-type]
         redis_mock,
@@ -188,6 +189,7 @@ def test_relay_signs_and_marks_webhook_delivered_after_success(
     monkeypatch.setattr(httpx, "post", _ok_post)
 
     redis_mock = MagicMock()
+    redis_mock.pipeline.return_value.execute.return_value = [b"1-0", [1, 0]]
     r = Relay(
         _FakeEngine(),  # type: ignore[arg-type]
         redis_mock,
