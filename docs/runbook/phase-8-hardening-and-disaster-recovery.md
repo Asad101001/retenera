@@ -109,7 +109,22 @@ Its review action advances due dates only for grounded questions, including when
 action is executed. Concepts with no grounded questions remain eligible for quiz regeneration;
 legacy ungrounded cards are not treated as existing review coverage.
 
-## 5. Backup & Restore Drill
+## 5. Durable outbound webhook recovery
+
+The relay claims each pending webhook with a fresh `lease_token` and `lease_expires_at`.
+A worker may mark a delivery delivered or failed only while its token still matches and
+its lease is unexpired. If a relay crashes, another relay may reclaim the row after the
+lease expires. Results from the previous owner are rejected and cannot overwrite the new
+owner's attempt state.
+
+Inspect delivery state with `GET /edge/webhook-deliveries?status=pending` or
+`?status=failed`. Retry a terminal failure with
+`POST /edge/webhook-deliveries/{delivery_id}/retry`; this resets attempts and clears
+any stale lease fields. Outbound delivery remains at-least-once across network ambiguity:
+receivers should persist and deduplicate the `x-idempotency-key` header rather than assume
+a timed-out request was never accepted.
+
+## 6. Backup & Restore Drill
 
 Create and verify a consistent `pg_dump`:
 
@@ -124,7 +139,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml exec -T postg
   pg_restore -U retenera -d retenera --clean --if-exists < backups/retenera_YYYYMMDD_HHMMSS.dump
 ```
 
-## 6. Chaos & Load Testing
+## 7. Chaos & Load Testing
 
 Start the hardening profile (`pgbouncer` + `toxiproxy`):
 

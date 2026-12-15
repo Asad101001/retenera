@@ -20,6 +20,56 @@ class _FakeEngine:
         yield MagicMock()
 
 
+def test_relay_claims_each_webhook_immediately_before_sending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deliveries = [
+        WebhookDeliveryRow(
+            id=uuid4(),
+            event_id=uuid4(),
+            destination="n8n:doc_ready",
+            url="http://n8n:5678/webhook/doc-ready",
+            body="{}",
+            idempotency_key=f"event-{idx}:n8n:doc_ready",
+            lease_token=uuid4(),
+            attempt_count=0,
+            max_attempts=5,
+        )
+        for idx in range(3)
+    ]
+    sequence: list[str] = []
+    next_delivery = {"index": 0}
+
+    def _claim_due(conn, limit, *, lease_seconds=30.0):
+        assert limit == 1
+        sequence.append("claim")
+        index = next_delivery["index"]
+        if index >= len(deliveries):
+            return []
+        next_delivery["index"] += 1
+        return [deliveries[index]]
+
+    def _mark_delivered(conn, delivery_id, lease_token):
+        sequence.append("ack")
+        return True
+
+    class _OkResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+    def _post(url: str, *, content: bytes, headers: dict, timeout: float):
+        sequence.append("send")
+        return _OkResponse()
+
+    monkeypatch.setattr(relay_mod, "claim_due_webhook_deliveries", _claim_due)
+    monkeypatch.setattr(relay_mod, "mark_webhook_delivered", _mark_delivered)
+    monkeypatch.setattr(httpx, "post", _post)
+
+    relay = Relay(_FakeEngine(), MagicMock(), batch=3, webhook_timeout_seconds=1.0)
+    assert relay.deliver_pending_webhooks() == 3
+    assert sequence == ["claim", "send", "ack"] * 3
+
+
 def test_relay_enqueues_durable_delivery_and_publishes_even_when_webhook_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -31,6 +81,7 @@ def test_relay_enqueues_durable_delivery_and_publishes_even_when_webhook_fails(
         url="http://n8n:5678/webhook/doc-ready",
         body=row.body,
         idempotency_key=f"{row.id}:n8n:doc_ready",
+        lease_token=uuid4(),
         attempt_count=0,
         max_attempts=5,
     )
@@ -96,6 +147,7 @@ def test_relay_signs_and_marks_webhook_delivered_after_success(
         url="http://n8n:5678/webhook/doc-ready",
         body=body,
         idempotency_key=f"{row.id}:n8n:doc_ready",
+        lease_token=uuid4(),
         attempt_count=0,
         max_attempts=5,
     )
@@ -116,7 +168,9 @@ def test_relay_signs_and_marks_webhook_delivered_after_success(
 
     monkeypatch.setattr(relay_mod, "claim_due_webhook_deliveries", _claim_due)
     monkeypatch.setattr(
-        relay_mod, "mark_webhook_delivered", lambda conn, did: delivered_ids.append(did)
+        relay_mod,
+        "mark_webhook_delivered",
+        lambda conn, did, token: delivered_ids.append((did, token)) or True,
     )
 
     class _OkResponse:
@@ -143,7 +197,7 @@ def test_relay_signs_and_marks_webhook_delivered_after_success(
 
     assert r.publish_batch() == 1
     assert marked_sent == [[row.id]]
-    assert delivered_ids == [delivery.id]
+    assert delivered_ids == [(delivery.id, delivery.lease_token)]
     assert captured["headers"]["x-idempotency-key"] == delivery.idempotency_key
     ts = captured["headers"]["x-retenera-timestamp"]
     assert captured["headers"]["x-retenera-signature"] == sign_webhook_payload(

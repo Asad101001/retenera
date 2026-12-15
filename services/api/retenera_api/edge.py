@@ -262,7 +262,8 @@ def retry_webhook_delivery(delivery_id: UUID, request: Request) -> dict[str, Any
             text(
                 "update webhook_deliveries "
                 "set status = 'pending', attempt_count = 0, next_attempt_at = now(), "
-                "last_error = null, updated_at = now() "
+                "last_error = null, lease_token = null, lease_expires_at = null, "
+                "updated_at = now() "
                 "where id = :id and status = 'failed' returning id, status"
             ),
             {"id": delivery_id},

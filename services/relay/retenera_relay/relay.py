@@ -65,7 +65,7 @@ class Relay:
         self.max_webhook_attempts = max_webhook_attempts
         self.webhook_base_backoff_seconds = webhook_base_backoff_seconds
         self.webhook_max_backoff_seconds = webhook_max_backoff_seconds
-        self.webhook_lease_seconds = webhook_lease_seconds
+        self.webhook_lease_seconds = max(webhook_lease_seconds, webhook_timeout_seconds + 5.0)
 
     def _send_webhook(self, delivery: WebhookDeliveryRow) -> None:
         headers: dict[str, str] = {
@@ -87,13 +87,22 @@ class Relay:
         resp.raise_for_status()
 
     def deliver_pending_webhooks(self) -> int:
-        with self.engine.begin() as conn:
-            due = claim_due_webhook_deliveries(
-                conn, self.batch, lease_seconds=self.webhook_lease_seconds
-            )
-        if not due:
-            return 0
-        for delivery in due:
+        """Claim each row immediately before its network request.
+
+        Claiming a whole batch would let later rows' leases expire while earlier
+        webhook requests are still running. One-row claims keep the lease tied to
+        the actual request while the loop remains bounded by self.batch.
+        """
+        processed = 0
+        for _ in range(self.batch):
+            with self.engine.begin() as conn:
+                due = claim_due_webhook_deliveries(
+                    conn, 1, lease_seconds=self.webhook_lease_seconds
+                )
+            if not due:
+                break
+            delivery = due[0]
+            processed += 1
             try:
                 self._send_webhook(delivery)
             except httpx.HTTPError as exc:
@@ -101,12 +110,21 @@ class Relay:
                     status = mark_webhook_failed(
                         conn,
                         delivery.id,
+                        lease_token=delivery.lease_token,
                         error=str(exc),
                         attempt_count=delivery.attempt_count,
                         max_attempts=delivery.max_attempts,
                         base_backoff_seconds=self.webhook_base_backoff_seconds,
                         max_backoff_seconds=self.webhook_max_backoff_seconds,
                     )
+                if status == "stale":
+                    log.warning(
+                        "webhook_delivery_lease_lost",
+                        delivery_id=str(delivery.id),
+                        destination=delivery.destination,
+                        outcome="failure",
+                    )
+                    continue
                 outcome = "failed" if status == "failed" else "retry"
                 WEBHOOK_DELIVERIES.labels(delivery.destination, outcome).inc()
                 log.warning(
@@ -120,14 +138,22 @@ class Relay:
                 )
             else:
                 with self.engine.begin() as conn:
-                    mark_webhook_delivered(conn, delivery.id)
+                    delivered = mark_webhook_delivered(conn, delivery.id, delivery.lease_token)
+                if not delivered:
+                    log.warning(
+                        "webhook_delivery_lease_lost",
+                        delivery_id=str(delivery.id),
+                        destination=delivery.destination,
+                        outcome="success",
+                    )
+                    continue
                 WEBHOOK_DELIVERIES.labels(delivery.destination, "delivered").inc()
                 log.info(
                     "webhook_delivery_succeeded",
                     delivery_id=str(delivery.id),
                     destination=delivery.destination,
                 )
-        return len(due)
+        return processed
 
     def publish_batch(self) -> int:
         with self.engine.begin() as conn:
