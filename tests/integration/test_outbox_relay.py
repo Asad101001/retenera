@@ -1,9 +1,11 @@
 import contextlib
 import threading
+from typing import Any
 from uuid import uuid4
 
 import pytest
 import redis as redis_lib
+from redis.client import Pipeline
 from sqlalchemy import Engine, text
 
 from retenera_core.events import DocumentExtracted, DocumentUploaded, make_event
@@ -37,6 +39,42 @@ def test_publishes_each_event_once(
     assert relay.publish_batch() == 3
     assert relay.publish_batch() == 0
     assert redis_client.xlen("events.document") == 3
+
+
+def test_outbox_is_not_acknowledged_without_local_aof_fsync(
+    clean: None,
+    engine: Engine,
+    redis_client: "redis_lib.Redis[str]",
+    monkeypatch: "pytest.MonkeyPatch",
+) -> None:
+    _enqueue(engine, 1)
+
+    original_execute = Pipeline.execute
+
+    def no_local_fsync(pipeline: Pipeline, raise_on_error: bool = True) -> list[Any]:
+        results = original_execute(pipeline, raise_on_error=raise_on_error)
+        results[-1] = [0, 0]
+        return results
+
+    monkeypatch.setattr(Pipeline, "execute", no_local_fsync)
+    relay = Relay(engine, redis_client)
+    with pytest.raises(redis_lib.exceptions.RedisError, match="AOF fsync"):
+        relay.publish_batch()
+
+    with engine.connect() as conn:
+        unsent = conn.execute(
+            text("select count(*) from outbox where sent_at is null")
+        ).scalar_one()
+    assert unsent == 1
+    # The Redis write may already exist; retry semantics remain at-least-once.
+    assert redis_client.xlen("events.document") == 1
+
+
+def test_redis_confirms_local_aof_fsync(redis_client: "redis_lib.Redis[str]") -> None:
+    persistence = redis_client.info("persistence")
+    assert int(persistence["aof_enabled"]) == 1
+    local_fsynced, _replicas_fsynced = redis_client.execute_command("WAITAOF", 1, 0, 1000)
+    assert int(local_fsynced) >= 1
 
 
 def test_concurrent_relays_never_publish_duplicates(

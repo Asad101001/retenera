@@ -124,6 +124,15 @@ any stale lease fields. Outbound delivery remains at-least-once across network a
 receivers should persist and deduplicate the `x-idempotency-key` header rather than assume
 a timed-out request was never accepted.
 
+The Redis stream relay queues `WAITAOF 1 0` on the same Redis connection as its
+`XADD` commands before setting the PostgreSQL outbox rows' `sent_at` markers. This closes the acknowledged-write/AOF-fsync crash
+window that exists with Redis' default `appendfsync everysec` policy. The relay requires
+Redis 7.2 or newer and AOF enabled; the Compose Redis service enables AOF. If Redis does
+not confirm a local AOF fsync within the one-second wait, the PostgreSQL transaction is
+rolled back and the outbox rows remain eligible for retry. A retry can create duplicate
+stream entries if the original write was durable but its acknowledgement was lost, so
+consumers must continue deduplicating by event ID through `processed_events`.
+
 ## 6. Backup & Restore Drill
 
 Create and verify a consistent `pg_dump`:

@@ -74,6 +74,9 @@ jobs:
           uv venv --clear .venv
           uv pip install --python .venv/bin/python -r requirements-dev.txt
 
+      - name: Enable Redis AOF for durability tests
+        run: redis-cli -h localhost CONFIG SET appendonly yes
+
       - name: Run integration and invariant tests
         env:
           REQUIRE_INTEGRATION: "1"

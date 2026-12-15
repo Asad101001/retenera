@@ -163,7 +163,21 @@ class Relay:
             pipe = self.redis.pipeline(transaction=False)
             for row in rows:
                 pipe.xadd(row.stream, {"event": row.body})
-            pipe.execute()
+            # Queue WAITAOF on the same connection as XADD: Redis waits for writes
+            # issued by this connection, not arbitrary writes from another client.
+            pipe.execute_command("WAITAOF", 1, 0, 1000)
+            results = pipe.execute()
+            # PostgreSQL must not mark an event sent until Redis confirms that
+            # the corresponding stream writes have reached its local AOF.
+            aof_status = results[-1]
+            if (
+                not isinstance(aof_status, (list, tuple))
+                or not aof_status
+                or int(aof_status[0]) < 1
+            ):
+                raise RedisError(
+                    "Redis did not confirm local AOF fsync; outbox batch remains unacknowledged"
+                )
             if self.doc_ready_webhook_url:
                 for row in rows:
                     if row.event_type == "document.extracted":
