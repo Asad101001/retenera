@@ -75,7 +75,7 @@ jobs:
           uv pip install --python .venv/bin/python -r requirements-dev.txt
 
       - name: Enable Redis AOF for durability tests
-        run: .venv/bin/python -c "import redis; client = redis.Redis(host='localhost'); assert client.config_set('appendonly', 'yes')"
+        run: .venv/bin/python -c "import redis; client = redis.Redis(host='localhost'); assert client.config_set('appendonly', 'yes'); assert client.config_set('appendfsync', 'always'); assert int(client.execute_command('WAITAOF', 1, 0, 5000)[0]) >= 1"
 
       - name: Run integration and invariant tests
         env:
