@@ -129,9 +129,7 @@ class Relay:
                 )
             else:
                 with self.engine.begin() as conn:
-                    delivered = mark_webhook_delivered(
-                        conn, delivery.id, delivery.lease_token
-                    )
+                    delivered = mark_webhook_delivered(conn, delivery.id, delivery.lease_token)
                 if not delivered:
                     log.warning(
                         "webhook_delivery_lease_lost",
