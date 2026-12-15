@@ -65,7 +65,7 @@ class Relay:
         self.max_webhook_attempts = max_webhook_attempts
         self.webhook_base_backoff_seconds = webhook_base_backoff_seconds
         self.webhook_max_backoff_seconds = webhook_max_backoff_seconds
-        self.webhook_lease_seconds = webhook_lease_seconds
+        self.webhook_lease_seconds = max(webhook_lease_seconds, webhook_timeout_seconds + 5.0)
 
     def _send_webhook(self, delivery: WebhookDeliveryRow) -> None:
         headers: dict[str, str] = {
@@ -101,12 +101,21 @@ class Relay:
                     status = mark_webhook_failed(
                         conn,
                         delivery.id,
+                        lease_token=delivery.lease_token,
                         error=str(exc),
                         attempt_count=delivery.attempt_count,
                         max_attempts=delivery.max_attempts,
                         base_backoff_seconds=self.webhook_base_backoff_seconds,
                         max_backoff_seconds=self.webhook_max_backoff_seconds,
                     )
+                if status == "stale":
+                    log.warning(
+                        "webhook_delivery_lease_lost",
+                        delivery_id=str(delivery.id),
+                        destination=delivery.destination,
+                        outcome="failure",
+                    )
+                    continue
                 outcome = "failed" if status == "failed" else "retry"
                 WEBHOOK_DELIVERIES.labels(delivery.destination, outcome).inc()
                 log.warning(
@@ -120,7 +129,17 @@ class Relay:
                 )
             else:
                 with self.engine.begin() as conn:
-                    mark_webhook_delivered(conn, delivery.id)
+                    delivered = mark_webhook_delivered(
+                        conn, delivery.id, delivery.lease_token
+                    )
+                if not delivered:
+                    log.warning(
+                        "webhook_delivery_lease_lost",
+                        delivery_id=str(delivery.id),
+                        destination=delivery.destination,
+                        outcome="success",
+                    )
+                    continue
                 WEBHOOK_DELIVERIES.labels(delivery.destination, "delivered").inc()
                 log.info(
                     "webhook_delivery_succeeded",
