@@ -6,8 +6,14 @@ import pytest
 import redis as redis_lib
 from sqlalchemy import Engine, text
 
-from retenera_core.events import DocumentUploaded, make_event
-from retenera_core.outbox import enqueue
+from retenera_core.events import DocumentExtracted, DocumentUploaded, make_event
+from retenera_core.outbox import (
+    claim_due_webhook_deliveries,
+    enqueue,
+    enqueue_webhook_delivery,
+    mark_webhook_delivered,
+    mark_webhook_failed,
+)
 from retenera_relay.relay import Relay
 
 
@@ -65,6 +71,96 @@ def test_events_stay_in_outbox_while_redis_is_down(clean: None, engine: Engine) 
     with engine.connect() as conn:
         unsent = conn.execute(text("select count(*) from outbox where sent_at is null")).scalar()
     assert unsent == 2
+
+
+def test_expired_webhook_lease_fences_stale_relay_results(
+    clean: None, engine: Engine
+) -> None:
+    event = make_event(
+        DocumentExtracted(
+            document_id=uuid4(),
+            page_count=1,
+            char_count=20,
+            text_key="text/fence.txt",
+        ),
+        user_id=uuid4(),
+    )
+    with engine.begin() as conn:
+        enqueue(conn, event)
+        enqueue_webhook_delivery(
+            conn,
+            event_id=event.id,
+            destination="n8n:doc_ready",
+            url="http://n8n:5678/webhook/doc-ready",
+            payload_json=event.model_dump_json(),
+            max_attempts=2,
+        )
+
+    with engine.begin() as conn:
+        first_claim = claim_due_webhook_deliveries(conn, 1, lease_seconds=60.0)
+    assert len(first_claim) == 1
+    first = first_claim[0]
+
+    # Another relay cannot claim a delivery until its active lease expires.
+    with engine.begin() as conn:
+        assert claim_due_webhook_deliveries(conn, 1, lease_seconds=60.0) == []
+        conn.execute(
+            text(
+                "update webhook_deliveries set lease_expires_at = now() - interval '1 second' "
+                "where id = :id"
+            ),
+            {"id": first.id},
+        )
+
+    # The expired delivery is reclaimable, but ownership changes with a new token.
+    with engine.begin() as conn:
+        second_claim = claim_due_webhook_deliveries(conn, 1, lease_seconds=60.0)
+    assert len(second_claim) == 1
+    second = second_claim[0]
+    assert second.id == first.id
+    assert second.lease_token != first.lease_token
+
+    with engine.begin() as conn:
+        assert mark_webhook_delivered(conn, first.id, first.lease_token) is False
+        stale_failure = mark_webhook_failed(
+            conn,
+            first.id,
+            lease_token=first.lease_token,
+            error="late failure from expired owner",
+            attempt_count=0,
+            max_attempts=1,
+        )
+        assert stale_failure == "stale"
+
+    # A's stale success and failure cannot overwrite B's current lease or attempt count.
+    with engine.connect() as conn:
+        current = conn.execute(
+            text(
+                "select status, attempt_count, lease_token, lease_expires_at "
+                "from webhook_deliveries where id = :id"
+            ),
+            {"id": first.id},
+        ).one()
+    assert current.status == "pending"
+    assert current.attempt_count == 0
+    assert current.lease_token == second.lease_token
+    assert current.lease_expires_at is not None
+
+    with engine.begin() as conn:
+        assert mark_webhook_delivered(conn, second.id, second.lease_token) is True
+
+    with engine.connect() as conn:
+        completed = conn.execute(
+            text(
+                "select status, attempt_count, lease_token, lease_expires_at "
+                "from webhook_deliveries where id = :id"
+            ),
+            {"id": first.id},
+        ).one()
+    assert completed.status == "delivered"
+    assert completed.attempt_count == 1
+    assert completed.lease_token is None
+    assert completed.lease_expires_at is None
 
 
 def test_webhook_delivery_persists_retries_with_backoff_and_recovers(
@@ -157,6 +253,14 @@ def test_webhook_delivery_persists_retries_with_backoff_and_recovers(
         retry_resp = client.post(f"/edge/webhook-deliveries/{row.id}/retry")
         assert retry_resp.status_code == 200
         assert retry_resp.json()["status"] == "pending"
+
+        with engine.connect() as conn:
+            retry_state = conn.execute(
+                text("select lease_token, lease_expires_at from webhook_deliveries where id = :id"),
+                {"id": row.id},
+            ).one()
+        assert retry_state.lease_token is None
+        assert retry_state.lease_expires_at is None
 
     state["n8n_up"] = True
     assert relay.deliver_pending_webhooks() == 1
