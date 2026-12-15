@@ -83,15 +83,21 @@ def test_concurrent_relays_never_publish_duplicates(
     _enqueue(engine, 60)
     relays = [Relay(engine, redis_client, batch=7) for _ in range(3)]
 
+    errors: list[Exception] = []
+
     def drain(relay: Relay) -> None:
-        while relay.publish_batch():
-            pass
+        try:
+            while relay.publish_batch():
+                pass
+        except Exception as exc:
+            errors.append(exc)
 
     threads = [threading.Thread(target=drain, args=(r,)) for r in relays]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
+    assert not errors, f"relay worker failed: {errors!r}"
     assert redis_client.xlen("events.document") == 60
     with engine.connect() as conn:
         unsent = conn.execute(text("select count(*) from outbox where sent_at is null")).scalar()
