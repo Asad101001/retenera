@@ -250,6 +250,14 @@ def test_webhook_delivery_persists_retries_with_backoff_and_recovers(
         assert ready["webhook_deliveries"] == "degraded:failed=1"
         failed_list = client.get("/edge/webhook-deliveries", params={"status": "failed"}).json()
         assert len(failed_list) == 1
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "update webhook_deliveries set lease_token = gen_random_uuid(), "
+                    "lease_expires_at = now() + interval '1 minute' where id = :id"
+                ),
+                {"id": row.id},
+            )
         retry_resp = client.post(f"/edge/webhook-deliveries/{row.id}/retry")
         assert retry_resp.status_code == 200
         assert retry_resp.json()["status"] == "pending"
