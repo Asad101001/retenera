@@ -73,9 +73,7 @@ def test_events_stay_in_outbox_while_redis_is_down(clean: None, engine: Engine) 
     assert unsent == 2
 
 
-def test_expired_webhook_lease_fences_stale_relay_results(
-    clean: None, engine: Engine
-) -> None:
+def test_expired_webhook_lease_fences_stale_relay_results(clean: None, engine: Engine) -> None:
     event = make_event(
         DocumentExtracted(
             document_id=uuid4(),
