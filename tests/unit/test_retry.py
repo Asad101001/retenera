@@ -8,6 +8,19 @@ from retenera_core.retry import RetryExhausted, retry_with_backoff
 
 
 class TestRetryWithBackoff:
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"max_attempts": 0},
+            {"base_delay": -1.0},
+            {"max_delay": -1.0},
+            {"jitter": -1.0},
+        ],
+    )
+    def test_rejects_invalid_retry_configuration(self, kwargs: dict[str, float | int]) -> None:
+        with pytest.raises(ValueError):
+            retry_with_backoff(lambda: None, **kwargs)  # type: ignore[arg-type]
+
     def test_success_on_first_attempt(self) -> None:
         called = []
 

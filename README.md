@@ -132,6 +132,12 @@ uv pip install --python .venv/bin/python -r requirements-dev.txt
 
 ### Integration tests with Docker
 
+The default test URLs target the dedicated `retenera_test` database and Redis DB 15.
+The integration suite runs its own migrations and truncates test tables, so never point
+`TEST_DATABASE_URL` at the application's `retenera` database. The Compose Redis service
+has no authentication configured and is bound to loopback; keep it on a trusted machine
+and do not expose port 6379 to a network.
+
 Start only the test dependencies before running the integration suite:
 
 ```powershell
@@ -141,6 +147,12 @@ $env:TEST_REDIS_URL = "redis://localhost:6379/15"
 $env:REQUIRE_INTEGRATION = "1"
 .venv\Scripts\pytest.exe tests\integration tests\invariants
 ```
+
+To run the full containerized stack before exercising workflows, use `make up` (or the
+PowerShell equivalent `docker compose --env-file .env -f infra/compose/docker-compose.yml
+up -d --build --wait`). Run `python scripts/smoke.py` to verify PDF upload, ingestion,
+duplicate detection, scanned-PDF failure handling, and malformed document IDs through
+the Traefik gateway. Check all long-running services with `make ps` and `make logs`.
 
 The integration test fixture migrates the dedicated `retenera_test` database to the current head and clears its test tables between tests. Do not point it at your application database. After testing, stop only the dependencies you started:
 

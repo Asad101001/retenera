@@ -8,6 +8,9 @@
   `make up-obs`
 - Check container status / logs:
   `make ps` / `make logs`
+- The standard stack also starts `worker-analysis`, `worker-learner`, and `worker-agent`;
+  these consume analysis, learning, and agent jobs respectively. The `obs` profile adds
+  Prometheus, Grafana, and Jaeger. The `hardening` profile adds PgBouncer and Toxiproxy.
 - Stop / wipe volumes:
   `make down` / `make nuke`
 
@@ -19,6 +22,11 @@
 - MinIO Console: `http://localhost:9001`
 - n8n UI: `http://localhost:5678`
 - Prometheus / Grafana / Jaeger (`obs` profile): `http://localhost:9090`, `http://localhost:3000`, `http://localhost:16686`
+
+Redis is bound to loopback but has no authentication in the development Compose setup.
+Do not publish port 6379 or attach this service to an untrusted network. Use a dedicated
+`retenera_test` database and Redis database 15 for integration tests; the test fixture
+migrates and clears those test tables.
 
 ## Troubleshooting
 
